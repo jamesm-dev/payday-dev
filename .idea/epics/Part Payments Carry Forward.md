@@ -38,7 +38,9 @@ payment while they add up to less than what is due. `paid_mark` is unchanged, on
 payment, which now means "the rest is paid"; so the old code keeps working during the deploy
 ([[ADR-0015 Migrations Run At Deploy]]). `payment_confirmation` gains `paid_minor` for "paid part"
 (null with `paid` means the whole, with `missed` nothing), and a `carries` flag set only on answers
-given from this phase on.
+given from this phase on. What a later update says is paid toward an unpaid amount shown on its own
+line is a `carry_payment` row (migration 0010), against the payment the amount came out of; old
+answers are never rewritten (ADR-0034, amended after the payday update review).
 
 A pure function in the engine walks each item's occurrences in date order: what is due is the
 amount plus what carried in; what was paid is the early parts plus the payday update's answer; what

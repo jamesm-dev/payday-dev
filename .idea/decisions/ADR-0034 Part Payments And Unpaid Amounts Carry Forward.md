@@ -82,3 +82,25 @@ Two changes, made before any code, by the Phase 14 build plan:
   which [[ADR-0015 Migrations Run At Deploy]] rules out.
 - **Old answers stay on their own line**, as the epic's criterion on old answers says, rather than
   moving into the next payment. The number they hold back is the same either way.
+
+## Amended 2026-12-06 after the payday update review
+
+Three rules the first build of the payday update got wrong or left unsaid:
+
+- **An old answer given again is a new answer.** A payment answered "did not go out" before Phase 14
+  keeps its own line, but when a later payday update asks about it again and the person answers,
+  that answer is a Phase 14 answer: what it leaves unpaid carries to the next payment. The total
+  held back is the same; only where it is shown changes.
+- **Paying an unpaid amount shown on its own line is a record of its own.** An amount can build up
+  from more than one unpaid payment (October not paid, November paid, so October's rent is still
+  owed in December). What a later update says is paid toward it is saved as its own row, a
+  `carry_payment` (a new table, added by its own migration), against the payment the amount came
+  out of, and lowers what that payment carries on; "not paid" saves nothing that moves money. Old
+  answers are never rewritten. The first build spread the payment over the old answers instead,
+  oldest first; two reviews found it could not hold an amount that had grown (a bill whose amount
+  was raised), mixed up two unpaid amounts of one bill, and moved parts between the payment and
+  what it carried, leaving the update unable to finish or the number wrong.
+- **When an unpaid amount started stays fixed.** A part paid on the next payment after an unpaid
+  answer pays the unpaid amount first. Answering that unpaid amount again later must not move its
+  start, or parts already paid would be counted again against the payment's own amount, and the
+  number would be too high.

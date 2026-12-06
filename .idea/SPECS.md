@@ -183,7 +183,9 @@ erDiagram
 - Dates are calendar dates in the owner's timezone. v1 shows one `ACCOUNT`; the table allows more.
 - From Phase 14, a `PAID_PART` row is one part of a payment paid early, and
   `PAYMENT_CONFIRMATION.paid_minor` and `carries` record a part paid at the payday update; what was
-  not paid carries to the item's next occurrence. `PAID_MARK` stays one whole mark per payment
+  not paid carries to the item's next occurrence. A `CARRY_PAYMENT` row is what a later payday
+  update says was paid toward an unpaid amount shown on its own line, against the payment it came
+  out of. `PAID_MARK` stays one whole mark per payment
   ([[ADR-0034 Part Payments And Unpaid Amounts Carry Forward]]).
 - From Phase 15, a `TAG` belongs to one owner, unique by name ignoring case; `SCHEDULE_ITEM` and
   `EXPENSE` have a nullable `tag_id` ([[ADR-0031 One Tag Per Bill And Expense]]). A `GOAL` has a
