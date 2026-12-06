@@ -1,8 +1,11 @@
 <script lang="ts">
 	import '#lib/styles/controls.css';
 	import Notice from '#lib/ui/Notice.svelte';
-	import { invalidateAll } from '$app/navigation';
+	import { invalidateAll, pushState, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import ConfirmItIsYou from '#lib/auth/ConfirmItIsYou.svelte';
+	import Modal from '#lib/ui/Modal.svelte';
 	import RecoveryCodes from '#lib/auth/RecoveryCodes.svelte';
 	import RecoveryCodesDownload from '#lib/auth/RecoveryCodesDownload.svelte';
 	import PageHeader from '#lib/ui/PageHeader.svelte';
@@ -25,6 +28,37 @@
 	const emailProblem = $derived(form && 'emailMessage' in form ? form.emailMessage : null);
 	const emailSaved = $derived(Boolean(form && 'done' in form && form.done === 'email'));
 	const emailField = $derived(form && 'emailField' in form ? form.emailField : null);
+	// What was typed in a refused change, so it is not lost.
+	const typedEmail = $derived(form && 'typedEmail' in form ? form.typedEmail : '');
+
+	/*
+	 * The change-email form is in a box over the page, opened by the pencil on the "How you sign in"
+	 * card. It is open when the page was asked for it (`?email`: the pencil without a script, or a
+	 * reload), when a change in it was refused, or when the pencil opened it with a script, which
+	 * adds a history entry so the back button closes it.
+	 */
+	const self = resolve('/settings/security');
+	let emailDismissed = $state(false);
+	const changingEmail = $derived(
+		page.state.changingEmail === true ||
+			(!emailDismissed && (page.url.searchParams.has('email') || emailProblem !== null))
+	);
+
+	function openEmail(event: SubmitEvent) {
+		event.preventDefault();
+		emailDismissed = false;
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- self is resolve()d, then adds ?email
+		pushState(`${self}?email`, { changingEmail: true });
+	}
+
+	function closeEmail() {
+		if (page.state.changingEmail) {
+			history.back();
+		} else {
+			emailDismissed = true;
+			replaceState(self, {});
+		}
+	}
 	const googleProblem = $derived(form && 'googleMessage' in form ? form.googleMessage : null);
 	const googleDone = $derived(Boolean(form && 'done' in form && form.done === 'disconnectGoogle'));
 	const endedOthers = $derived(
@@ -53,19 +87,6 @@
 	);
 	const googleHref = (intent: 'connect' | 'confirm') =>
 		resolve('/settings/security/google') + '?intent=' + intent;
-
-	async function confirmOwner() {
-		busy = true;
-		problem = '';
-		try {
-			await confirmWithPasskey();
-			await invalidateAll();
-		} catch (error) {
-			problem = error instanceof PasskeyError ? error.message : 'Something went wrong.';
-		} finally {
-			busy = false;
-		}
-	}
 
 	async function addPasskey() {
 		busy = true;
@@ -105,56 +126,31 @@
 	<PageHeader title="Security" back={{ href: resolve('/settings'), label: 'Settings' }} />
 
 	<section class="card" aria-labelledby="how-title">
-		<h2 id="how-title">How you sign in</h2>
+		<div class="card-head">
+			<h2 id="how-title">How you sign in</h2>
+			<!-- A button, as it opens a box; without a script, the page again with the box open. -->
+			<form method="GET" action={self} onsubmit={openEmail}>
+				<input type="hidden" name="email" value="" />
+				<button
+					class="icon-btn"
+					type="submit"
+					aria-label={data.email ? 'Change your email' : 'Add your email'}
+					aria-haspopup="dialog"
+					aria-controls="change-email"
+				>
+					<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+						<path d="M4 20h4L19 9l-4-4L4 16z" />
+						<path d="M13.5 6.5l4 4" />
+					</svg>
+				</button>
+			</form>
+		</div>
 		<p>
 			You sign in with {methods || 'nothing yet. Set a password below'}.
 		</p>
 		<p>
 			Your email: <strong data-testid="owner-email">{data.email ?? 'not added yet'}</strong>
 		</p>
-	</section>
-
-	<section class="card" id="email" aria-labelledby="email-title">
-		<h2 id="email-title">{data.email ? 'Change your email' : 'Add your email'}</h2>
-		<p class="muted">
-			You type your email and your password to sign in. Payday never sends email to it. It only
-			tells Payday which account is yours.
-		</p>
-		<form method="POST" action="?/setEmail">
-			<label class="field">
-				<span>{data.email ? 'New email' : 'Email'}</span>
-				<input
-					name="email"
-					type="email"
-					inputmode="email"
-					autocomplete="email"
-					spellcheck="false"
-					autocapitalize="off"
-					required
-					aria-invalid={emailProblem && emailField === 'email' ? 'true' : undefined}
-					aria-describedby={emailProblem ? 'email-problem' : undefined}
-				/>
-			</label>
-			{#if !data.confirmed}
-				<label class="field">
-					<span>Your password, to confirm it is you</span>
-					<input
-						name="password"
-						type="password"
-						autocomplete="current-password"
-						spellcheck="false"
-						autocapitalize="off"
-						aria-invalid={emailProblem && emailField === 'password' ? 'true' : undefined}
-					/>
-				</label>
-			{/if}
-			<div class="actions">
-				<button class="btn" type="submit">{data.email ? 'Change email' : 'Save email'}</button>
-			</div>
-		</form>
-		{#if emailProblem}
-			<Notice tone="danger" role="alert" id="email-problem"><p>{emailProblem}</p></Notice>
-		{/if}
 		{#if emailSaved}
 			<Notice tone="done" role="status"
 				><p>Email saved. Use it, and your password, to sign in.</p></Notice
@@ -190,33 +186,9 @@
 				Adding or removing a device, making new recovery codes, or starting over needs you to
 				confirm it is you.
 			</p>
-			<form method="POST" action="?/confirm">
-				<label class="field">
-					<span>Password</span>
-					<input
-						name="password"
-						type="password"
-						autocomplete="current-password"
-						spellcheck="false"
-						autocapitalize="off"
-						required
-					/>
-				</label>
-				<div class="actions">
-					<button class="btn secondary" type="submit">Confirm with your password</button>
-					{#if data.passkeys.length > 0}
-						<button class="btn secondary" type="button" onclick={confirmOwner} disabled={busy}>
-							Confirm with this device's PIN, fingerprint or face
-						</button>
-					{/if}
-					{#if data.google?.connected}
-						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- googleHref() resolves it, then adds ?intent= -->
-						<a class="btn secondary" href={googleHref('confirm')} data-sveltekit-reload>
-							Confirm with Google
-						</a>
-					{/if}
-				</div>
-			</form>
+			<div class="actions">
+				<ConfirmItIsYou box={data.confirmBox} />
+			</div>
 		{/if}
 		{#if form && 'message' in form && form.message}
 			<Notice tone="danger" role="alert"><p>{form.message}</p></Notice>
@@ -237,7 +209,9 @@
 					</div>
 				</form>
 				{#if !data.confirmed}
-					<p class="muted"><a href="#confirm">Confirm it is you</a> first.</p>
+					<p class="muted">
+						<ConfirmItIsYou box={data.confirmBox} trigger="link" modal={false} /> first.
+					</p>
 				{/if}
 			{:else}
 				<p class="muted">
@@ -252,7 +226,10 @@
 						</a>
 					</div>
 				{:else}
-					<p class="muted"><a href="#confirm">Confirm it is you</a> first, then connect Google.</p>
+					<p class="muted">
+						<ConfirmItIsYou box={data.confirmBox} trigger="link" modal={false} /> first, then connect
+						Google.
+					</p>
 				{/if}
 			{/if}
 			{#if googleProblem}
@@ -391,7 +368,9 @@
 			<strong>There is no undo.</strong>
 		</p>
 		{#if !data.confirmed}
-			<p class="muted"><a href="#confirm">Confirm it is you</a> first.</p>
+			<p class="muted">
+				<ConfirmItIsYou box={data.confirmBox} trigger="link" modal={false} /> first.
+			</p>
 		{/if}
 		<form method="POST" action="?/erase" data-leaves="erase">
 			<label class="field">
@@ -414,6 +393,55 @@
 			<Notice tone="danger" role="alert" id="erase-problem"><p>{eraseProblem}</p></Notice>
 		{/if}
 	</section>
+	<Modal
+		id="change-email"
+		title={data.email ? 'Change your email' : 'Add your email'}
+		open={changingEmail}
+		closeHref={self}
+		onclose={closeEmail}
+	>
+		<p class="muted">
+			You type your email and your password to sign in. Payday never sends email to it. It only
+			tells Payday which account is yours.
+		</p>
+		<form method="POST" action="?/setEmail" class="email-form">
+			<label class="field">
+				<span>{data.email ? 'New email' : 'Email'}</span>
+				<input
+					name="email"
+					type="email"
+					inputmode="email"
+					autocomplete="email"
+					spellcheck="false"
+					autocapitalize="off"
+					required
+					value={typedEmail}
+					aria-invalid={emailProblem && emailField === 'email' ? 'true' : undefined}
+					aria-describedby={emailProblem ? 'email-problem' : undefined}
+				/>
+			</label>
+			{#if !data.confirmed}
+				<label class="field">
+					<span>Your password, to confirm it is you</span>
+					<input
+						name="password"
+						type="password"
+						autocomplete="current-password"
+						spellcheck="false"
+						autocapitalize="off"
+						aria-invalid={emailProblem && emailField === 'password' ? 'true' : undefined}
+						aria-describedby={emailProblem ? 'email-problem' : undefined}
+					/>
+				</label>
+			{/if}
+			<div class="actions">
+				<button class="btn" type="submit">{data.email ? 'Change email' : 'Save email'}</button>
+			</div>
+		</form>
+		{#if emailProblem}
+			<Notice tone="danger" role="alert" id="email-problem"><p>{emailProblem}</p></Notice>
+		{/if}
+	</Modal>
 </main>
 
 <style>
@@ -432,6 +460,23 @@
 
 	.card .actions {
 		margin-top: var(--space-3);
+	}
+
+	/* The "How you sign in" heading, and the pencil at its right. */
+	.card-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
+		margin: 0 0 var(--space-3);
+	}
+
+	.card-head :global(h2) {
+		margin: 0;
+	}
+
+	.email-form > .field {
+		margin: 0 0 var(--space-3);
 	}
 
 	.card form:not(.field-row) > .field {

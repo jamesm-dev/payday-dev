@@ -1,6 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { currentSessionId } from '#lib/server/auth/cookie.ts';
 import { sessionExists } from '#lib/server/auth/session.ts';
+import { confirmBoxData } from '#lib/server/auth/confirmBox.ts';
 import { STEP_UP_MESSAGE, stepUps } from '#lib/server/auth/stepUp.ts';
 import { stepUpAllows } from '#lib/server/auth/stepUpGate.ts';
 import { getDb } from '#lib/server/db/index.ts';
@@ -40,6 +41,8 @@ export const load: PageServerLoad = async ({ locals, cookies, url, setHeaders })
 	setHeaders({ 'cache-control': 'private, no-store' });
 	return {
 		confirmed: sessionId ? await stepUps.hasAssertion(db, sessionId) : false,
+		// What the "Confirm it is you" box needs.
+		confirmBox: await confirmBoxData(db, ownerId, url),
 		lastBackup: last ? dateText(parseCalDate(todayIn(zone, new Date(last)))) : null,
 		due: backupDue(last, now),
 		maxMb: MAX_BACKUP_BYTES / (1024 * 1024)

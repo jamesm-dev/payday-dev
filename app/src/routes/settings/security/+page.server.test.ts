@@ -9,6 +9,7 @@ import { createSession } from '#lib/server/auth/session.ts';
 import { stepUps } from '#lib/server/auth/stepUp.ts';
 import { cookieJar, testEvent } from '#lib/server/auth/testEvent.ts';
 import { sha256Hex } from '#lib/server/auth/tokens.ts';
+import { HOSTILE_NEXT } from '../../../../tests/support/hostile.ts';
 
 const state = vi.hoisted(() => ({ db: null as unknown, google: null as unknown }));
 vi.mock('$app/env', () => ({ dev: true }));
@@ -350,5 +351,111 @@ describe('TSK-6f0e5d Settings and Security, the Google section', () => {
 		// On: Google is another way in, so the device may go.
 		state.google = GOOGLE_ON;
 		expect(await act('remove', me, { id: 'cred-1' })).toMatchObject({ done: 'remove' });
+	});
+});
+
+/*
+ * The "Confirm it is you" box, dropped into other pages (#lib/auth/ConfirmItIsYou.svelte). It posts here
+ * with `next`, the page to come back to. No task id fits it yet: it is a change to the sign-in epics'
+ * step-up, not a task of its own.
+ */
+describe('the confirm box on another page comes back to it, and only to a page of this site', () => {
+	/** The confirm action as the box posts it; `script` is what use:enhance adds to its request. */
+	function post(me: Me, fields: Record<string, string>, script = false) {
+		const event = testEvent({
+			fields,
+			cookies: me.cookies,
+			address: me.address,
+			ownerId,
+			path: '/settings/security'
+		});
+		if (script) {
+			const body = new FormData();
+			for (const [key, value] of Object.entries(fields)) body.set(key, value);
+			event.request = new Request(event.url, {
+				method: 'POST',
+				body,
+				headers: { 'user-agent': 'vitest', 'x-sveltekit-action': 'true' }
+			});
+		}
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		return (actions.confirm as any)(event);
+	}
+
+	it('sends a right password back to the page it came from, with the box closed', async () => {
+		const me = await browser();
+		await expect(
+			post(me, { password: PASSWORD, next: '/settings/backup?confirm' })
+		).rejects.toMatchObject({ status: 303, location: '/settings/backup' });
+		expect(await stepUps.hasAssertion(db, me.id)).toBe(true);
+	});
+
+	it('keeps the rest of the page address when it takes the box off', async () => {
+		const me = await browser();
+		await expect(
+			post(me, { password: PASSWORD, next: '/settings/backup?a=1&confirm=wrong&b=2' })
+		).rejects.toMatchObject({ location: '/settings/backup?a=1&b=2' });
+	});
+
+	it.each(HOSTILE_NEXT)('never follows %s off the site', async (next) => {
+		const me = await browser();
+		await expect(post(me, { password: PASSWORD, next })).rejects.toMatchObject({
+			status: 303,
+			location: '/'
+		});
+	});
+
+	it('without a script, a wrong password comes back to the page with the box open and a code', async () => {
+		const me = await browser();
+		await expect(
+			post(me, { password: 'nope nope nope', next: '/settings/account' })
+		).rejects.toMatchObject({ status: 303, location: '/settings/account?confirm=wrong' });
+		expect(await stepUps.hasAssertion(db, me.id)).toBe(false);
+	});
+
+	it('with a script, a wrong password is answered inside the box, and nothing is followed', async () => {
+		const me = await browser();
+		const refused = (await post(
+			me,
+			{ password: 'nope nope nope', next: '/settings/account' },
+			true
+		)) as Failed;
+		expect(refused.status).toBe(400);
+		expect(refused.data.message).toBe('That password is not right.');
+	});
+
+	it('still answers in place when no page is asked for, as the Security page does', async () => {
+		const me = await browser();
+		expect(await post(me, { password: PASSWORD })).toMatchObject({ done: 'confirm' });
+	});
+
+	it('gives the box what it needs, and turns a code in the address into the reason, never other text', async () => {
+		const me = await browser();
+		const event = testEvent({
+			cookies: me.cookies,
+			ownerId,
+			path: '/settings/security?confirm=wrong'
+		});
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const data = (await load(event as any)) as any;
+		expect(data.confirmBox).toEqual({
+			password: true,
+			passkeys: false,
+			google: false,
+			problem: 'That password is not right.'
+		});
+		const other = testEvent({
+			cookies: me.cookies,
+			ownerId,
+			path: '/settings/security?confirm=<b>hi'
+		});
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		expect(((await load(other as any)) as any).confirmBox.problem).toBeNull();
+	});
+
+	it('keeps what was typed when the email change is refused', async () => {
+		const me = await browser();
+		const refused = (await act('setEmail', me, { email: 'BO@example.com' })) as Failed;
+		expect(refused.data.typedEmail).toBe('BO@example.com');
 	});
 });

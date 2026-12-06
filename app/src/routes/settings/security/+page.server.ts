@@ -6,6 +6,12 @@ import {
 	currentSessionId,
 	readSessionToken
 } from '#lib/server/auth/cookie.ts';
+import {
+	confirmBoxData,
+	confirmRefusedAt,
+	confirmReturn,
+	type ConfirmProblemCode
+} from '#lib/server/auth/confirmBox.ts';
 import { failureBrake, waitForBrakes } from '#lib/server/auth/failureBrake.ts';
 import { normaliseEmail } from '#lib/server/auth/email.ts';
 import { rememberedEmail, rememberEmail } from '#lib/server/auth/rememberedEmail.ts';
@@ -66,14 +72,16 @@ async function confirmPassword(
 	ownerId: number,
 	sessionId: string,
 	password: unknown
-): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
+): Promise<
+	{ ok: true } | { ok: false; status: number; message: string; code: ConfirmProblemCode }
+> {
 	const db = await getDb();
 	const accountKey = accountKeyOf(await getOwnerEmail(db, ownerId));
 	const attempt = await beginSignInAttempt(db, clientKey(event), accountKey);
 	if (!attempt.ok) {
 		return attempt.reason === 'busy'
-			? { ok: false, status: 503, message: new PasswordBusyError().message }
-			: { ok: false, status: 429, message: TOO_MANY };
+			? { ok: false, status: 503, message: new PasswordBusyError().message, code: 'busy' }
+			: { ok: false, status: 429, message: TOO_MANY, code: 'many' };
 	}
 	let success = false;
 	try {
@@ -83,13 +91,13 @@ async function confirmPassword(
 			check = await verifyOwnerPassword(db, ownerId, password);
 		} catch (error) {
 			if (error instanceof PasswordBusyError) {
-				return { ok: false, status: 503, message: error.message };
+				return { ok: false, status: 503, message: error.message, code: 'busy' };
 			}
 			throw error;
 		}
 		if (!check.ok) {
 			await failureBrake.recordFailure(db);
-			return { ok: false, status: 400, message: 'That password is not right.' };
+			return { ok: false, status: 400, message: 'That password is not right.', code: 'wrong' };
 		}
 		// The password, or this very session, may have been replaced while the check waited its turn.
 		if (
@@ -97,7 +105,7 @@ async function confirmPassword(
 			!(await sessionExists(db, sessionId))
 		) {
 			await failureBrake.recordFailure(db);
-			return { ok: false, status: 400, message: PASSWORD_CHANGED };
+			return { ok: false, status: 400, message: PASSWORD_CHANGED, code: 'changed' };
 		}
 		await stepUps.markAssertion(db, sessionId);
 		success = true;
@@ -126,6 +134,8 @@ export const load: PageServerLoad = async ({ locals, cookies, url, setHeaders })
 	if (newCodes) setHeaders({ 'cache-control': 'no-store' });
 	const googleOn = googleConfig() !== null;
 	return {
+		// What the "Confirm it is you" box needs (it can be dropped into any page).
+		confirmBox: await confirmBoxData(db, ownerId, url),
 		newCodes,
 		// Null while Google sign-in is off: the page shows nothing about it (ADR-0028).
 		google: googleOn
@@ -174,7 +184,17 @@ export const actions: Actions = {
 		if (!sessionId) redirect(303, '/signin');
 		const form = await event.request.formData();
 		const result = await confirmPassword(event, ownerId, sessionId, form.get('password'));
-		if (!result.ok) return fail(result.status, { message: result.message });
+		// A box on another page asks to come back to it. Only a same-site path is ever followed.
+		const returnTo = confirmReturn(form.get('next'));
+		if (!result.ok) {
+			// A script (use:enhance) shows the reason inside the box; without one the page comes back
+			// with the box open and the reason in the address as a short code.
+			if (returnTo !== null && !event.request.headers.has('x-sveltekit-action')) {
+				redirect(303, confirmRefusedAt(returnTo, result.code));
+			}
+			return fail(result.status, { message: result.message });
+		}
+		if (returnTo !== null) redirect(303, returnTo);
 		return { done: 'confirm' as const };
 	},
 
@@ -189,15 +209,17 @@ export const actions: Actions = {
 		if (!sessionId) redirect(303, '/signin');
 		const db = await getDb();
 		const form = await event.request.formData();
+		const typedEmail = String(form.get('email') ?? '');
 		const checked = normaliseEmail(form.get('email'));
 		if (!checked.ok)
-			return fail(400, { emailMessage: checked.message, emailField: 'email' as const });
+			return fail(400, { emailMessage: checked.message, typedEmail, emailField: 'email' as const });
 
 		if (!(await stepUps.hasAssertion(db, sessionId))) {
 			const typed = form.get('password');
 			if (typeof typed !== 'string' || typed === '') {
 				return fail(403, {
 					emailMessage: 'Type your password to confirm it is you.',
+					typedEmail,
 					emailField: 'password' as const
 				});
 			}
@@ -205,15 +227,21 @@ export const actions: Actions = {
 			if (!result.ok)
 				return fail(result.status, {
 					emailMessage: result.message,
+					typedEmail,
 					emailField: 'password' as const
 				});
 		}
 		// After the password, before the lookup, and never given back: "taken" costs a try too.
 		if (!(await chargeEmailChange(db, ownerId, clientKey(event)))) {
-			return fail(429, { emailMessage: EMAIL_CHANGE_LIMIT, emailField: 'email' as const });
+			return fail(429, {
+				emailMessage: EMAIL_CHANGE_LIMIT,
+				typedEmail,
+				emailField: 'email' as const
+			});
 		}
 		const saved = await setOwnerEmail(db, ownerId, checked.email);
-		if (!saved.ok) return fail(400, { emailMessage: saved.message, emailField: 'email' as const });
+		if (!saved.ok)
+			return fail(400, { emailMessage: saved.message, typedEmail, emailField: 'email' as const });
 		// This device was remembering the old email: keep it in step, so the next sign-in page does not show
 		// an email that no longer works. Only when it was remembering one, so a device that was told to
 		// forget (the pencil) is not made to remember again.

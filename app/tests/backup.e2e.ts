@@ -29,12 +29,14 @@ const replace = (page: Page) =>
 async function confirmOwner(page: Page) {
 	await page.goto('/settings/security');
 	await page.waitForLoadState('networkidle'); // the form is safe to use once the page has hydrated
-	// Still confirmed from a moment ago (the page then offers no password box): nothing to do. Asking
+	// Still confirmed from a moment ago (the page then offers no button): nothing to do. Asking
 	// every time means no step runs at the edge of the 5 minutes.
-	const password = page.getByLabel('Password', { exact: true });
-	if (await password.count()) {
-		await password.fill(OWNER_PASSWORD);
-		await page.getByRole('button', { name: 'Confirm with your password' }).click();
+	const ask = page.getByRole('button', { name: 'Confirm it is you' });
+	if (await ask.count()) {
+		await ask.click();
+		const box = page.getByRole('dialog', { name: 'Confirm it is you' });
+		await box.getByLabel('Password', { exact: true }).fill(OWNER_PASSWORD);
+		await box.getByRole('button', { name: 'Confirm with your password' }).click();
 	}
 	// "This lasts 5 minutes." right after confirming, or the time actually left (Phase 12).
 	await expect(page.getByText(/^Confirmed\. This lasts /)).toBeVisible();
@@ -169,5 +171,51 @@ test.describe('TSK-F3FBD8 TSK-818581 TSK-2FB11D TSK-B78EFD download a full backu
 		await expect(page).toHaveURL(/\/$/);
 		await expect(page.getByText('Your backup is restored.')).toBeVisible();
 		expect(await number(page)).toBe(before);
+	});
+
+	test('TSK-F3FBD8 the back link, and a drop zone that shows the chosen file', async ({ page }) => {
+		await page.goto('/settings/backup');
+		await page.getByRole('link', { name: 'Back to Settings' }).click();
+		await expect(page).toHaveURL(/\/settings$/);
+		await page.goto('/settings/backup');
+		await page.waitForLoadState('networkidle'); // the name is shown by the page's script
+		await expect(page.getByText('Drop your backup file here')).toBeVisible();
+		await expect(page.getByText('or choose a file')).toBeVisible();
+		await expect(page.getByTestId('file-drop-name')).toHaveText('');
+		await expect(file(page)).toHaveAttribute('accept', '.json,application/json');
+		await expect(file(page)).toHaveAttribute('name', 'file');
+		await file(page).setInputFiles({
+			name: 'my-budget.json',
+			mimeType: 'application/json',
+			buffer: Buffer.from('{}')
+		});
+		await expect(page.getByTestId('file-drop-name')).toHaveText('my-budget.json');
+		// The whole zone is the input: a tap anywhere on it is a tap on the picker, and it is a big target.
+		const input = await file(page).boundingBox();
+		expect(input!.height).toBeGreaterThanOrEqual(44);
+		expect(input!.width).toBeGreaterThan(200);
+	});
+
+	test('TSK-F3FBD8 the drop zone works with JavaScript off', async ({ page, browser, baseURL }) => {
+		const quiet = await browser.newContext({
+			javaScriptEnabled: false,
+			serviceWorkers: 'block',
+			baseURL,
+			storageState: await page.context().storageState(),
+			extraHTTPHeaders: HEADERS
+		});
+		const plain = await quiet.newPage();
+		await plain.goto('/settings/backup');
+		await expect(plain.getByRole('link', { name: 'Back to Settings' })).toBeVisible();
+		await expect(plain.getByText('Drop your backup file here')).toBeVisible();
+		await file(plain).setInputFiles({
+			name: 'backup.json',
+			mimeType: 'application/json',
+			buffer: Buffer.from('this is not a backup')
+		});
+		await word(plain).fill('DELETE');
+		await replace(plain).click();
+		await expect(plain.getByRole('alert')).toContainText('not a Payday backup');
+		await quiet.close();
 	});
 });

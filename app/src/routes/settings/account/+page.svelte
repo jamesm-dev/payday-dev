@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '#lib/styles/controls.css';
 	import { resolve } from '$app/paths';
+	import ConfirmItIsYou from '#lib/auth/ConfirmItIsYou.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import PageHeader from '#lib/ui/PageHeader.svelte';
 	import type { PageProps } from './$types';
@@ -16,7 +17,7 @@
 </svelte:head>
 
 <main class="page">
-	<PageHeader title="Your account" />
+	<PageHeader title="Your account" back={{ href: resolve('/settings'), label: 'Settings' }} />
 
 	<section class="card" aria-labelledby="data-title">
 		<h2 id="data-title">Your data</h2>
@@ -43,8 +44,7 @@
 		</p>
 		{#if !data.confirmed}
 			<p class="muted">
-				<a href="{resolve('/settings/security')}#confirm">Confirm it is you</a> first, then come back
-				here.
+				<ConfirmItIsYou box={data.confirmBox} trigger="link" /> first.
 			</p>
 		{/if}
 		<form method="POST" action="?/delete" data-leaves="delete">

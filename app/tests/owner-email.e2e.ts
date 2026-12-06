@@ -92,12 +92,14 @@ test.describe('TSK-55c7a4 the owner signs in with the email from the first regis
 	}) => {
 		await signInWith(page, EMAIL);
 		await page.goto('/settings/security');
+		await page.waitForLoadState('networkidle');
+		await page.getByRole('button', { name: 'Change your email' }).click();
 		await page.getByLabel('New email', { exact: true }).fill('not-an-email');
 		// The browser would stop an address with no @ itself; the server says it too.
 		await page.getByLabel('New email', { exact: true }).evaluate((el) => {
 			(el as HTMLInputElement).type = 'text';
 		});
-		await page.getByRole('button', { name: 'Change email' }).click();
+		await page.getByRole('button', { name: 'Change email', exact: true }).click();
 		await expect(page.getByRole('alert')).toContainText('@');
 		await expect(page.getByTestId('owner-email')).toHaveText(EMAIL);
 	});

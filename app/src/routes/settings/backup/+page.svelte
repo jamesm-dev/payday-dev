@@ -1,6 +1,8 @@
 <script lang="ts">
 	import '#lib/styles/controls.css';
 	import { resolve } from '$app/paths';
+	import ConfirmItIsYou from '#lib/auth/ConfirmItIsYou.svelte';
+	import FileDrop from '#lib/ui/FileDrop.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import PageHeader from '#lib/ui/PageHeader.svelte';
 	import type { PageProps } from './$types';
@@ -17,7 +19,7 @@
 </svelte:head>
 
 <main class="page">
-	<PageHeader title="Backup" />
+	<PageHeader title="Backup" back={{ href: resolve('/settings'), label: 'Settings' }} />
 
 	<section class="card" aria-labelledby="download-title">
 		<h2 id="download-title">Download a full backup</h2>
@@ -46,8 +48,8 @@
 			</div>
 		{:else}
 			<p class="muted">
-				<a href="{resolve('/settings/security')}#confirm">Confirm it is you</a> first, then come back
-				here. It is asked for because the file holds everything.
+				<ConfirmItIsYou box={data.confirmBox} trigger="link" /> first. It is asked for because the file
+				holds everything.
 			</p>
 		{/if}
 	</section>
@@ -62,21 +64,20 @@
 		</p>
 		{#if !data.confirmed}
 			<p class="muted">
-				<a href="{resolve('/settings/security')}#confirm">Confirm it is you</a> first.
+				<ConfirmItIsYou box={data.confirmBox} trigger="link" modal={false} /> first.
 			</p>
 		{/if}
 		<form method="POST" action="?/restore" enctype="multipart/form-data">
-			<label class="field">
-				<span>Backup file (up to {data.maxMb} MB)</span>
-				<input
-					name="file"
-					type="file"
-					accept=".json,application/json"
-					required
-					aria-invalid={field === 'file' ? 'true' : undefined}
-					aria-describedby={problem ? 'restore-problem' : undefined}
-				/>
-			</label>
+			<FileDrop
+				name="file"
+				label="Backup file (up to {data.maxMb} MB)"
+				accept=".json,application/json"
+				required
+				invalid={field === 'file'}
+				describedby={problem ? 'restore-problem' : undefined}
+				title="Drop your backup file here"
+				hint="or choose a file"
+			/>
 			<label class="field">
 				<span>Type DELETE to confirm</span>
 				<input

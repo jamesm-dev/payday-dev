@@ -3,6 +3,7 @@ import { clearSessionCookie, currentSessionId } from '#lib/server/auth/cookie.ts
 import { forgetEmail } from '#lib/server/auth/rememberedEmail.ts';
 import { deleteAccount } from '#lib/server/auth/deleteAccount.ts';
 import { sessionExists } from '#lib/server/auth/session.ts';
+import { confirmBoxData } from '#lib/server/auth/confirmBox.ts';
 import { STEP_UP_MESSAGE, stepUps } from '#lib/server/auth/stepUp.ts';
 import { stepUpAllows } from '#lib/server/auth/stepUpGate.ts';
 import { getDb } from '#lib/server/db/index.ts';
@@ -20,11 +21,13 @@ function requireOwner(locals: App.Locals): number {
 }
 
 export const load: PageServerLoad = async ({ locals, cookies, url, setHeaders }) => {
-	requireOwner(locals);
+	const ownerId = requireOwner(locals);
 	const sessionId = currentSessionId(cookies, url);
 	setHeaders({ 'cache-control': 'private, no-store' });
 	return {
-		confirmed: sessionId ? await stepUps.hasAssertion(await getDb(), sessionId) : false
+		confirmed: sessionId ? await stepUps.hasAssertion(await getDb(), sessionId) : false,
+		// What the "Confirm it is you" box needs.
+		confirmBox: await confirmBoxData(await getDb(), ownerId, url)
 	};
 };
 

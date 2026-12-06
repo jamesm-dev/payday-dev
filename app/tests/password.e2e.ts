@@ -128,11 +128,14 @@ test.describe('TSK-E31665 a recovery-code sign-in leads to setting a new passwor
 		// Not a step-up: the security page still asks to confirm before anything sensitive.
 		await page.goto('/settings/security');
 		await expect(page.getByText('Confirmed.')).toHaveCount(0);
-		await page.getByLabel('Password', { exact: true }).fill('not the password at all');
-		await page.getByRole('button', { name: 'Confirm with your password' }).click();
-		await expect(page.getByRole('alert')).toContainText('That password is not right.');
-		await page.getByLabel('Password', { exact: true }).fill(OWNER_PASSWORD);
-		await page.getByRole('button', { name: 'Confirm with your password' }).click();
+		await page.waitForLoadState('networkidle');
+		await page.getByRole('button', { name: 'Confirm it is you' }).click();
+		const box = page.getByRole('dialog', { name: 'Confirm it is you' });
+		await box.getByLabel('Password', { exact: true }).fill('not the password at all');
+		await box.getByRole('button', { name: 'Confirm with your password' }).click();
+		await expect(box.getByRole('alert')).toContainText('That password is not right.');
+		await box.getByLabel('Password', { exact: true }).fill(OWNER_PASSWORD);
+		await box.getByRole('button', { name: 'Confirm with your password' }).click();
 		await expect(page.getByText('Confirmed.')).toBeVisible();
 
 		// Now new recovery codes work, and the old set is replaced.

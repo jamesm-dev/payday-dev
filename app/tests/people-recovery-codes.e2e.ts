@@ -107,12 +107,16 @@ test.describe('TSK-019607 keeping the recovery codes', () => {
 		await page.getByRole('button', { name: 'Not now' }).click();
 		await page.goto('/settings/security');
 		// A sign-up just now counts as confirmed; if the page asks anyway, confirm.
-		const ask = page.getByLabel('Password', { exact: true });
+		const ask = page.getByRole('button', { name: 'Confirm it is you' });
 		const make = page.getByRole('button', { name: 'Make new recovery codes' });
 		await expect(ask.or(make)).toBeVisible();
 		if (await ask.isVisible()) {
-			await ask.fill(PEOPLE_PASSWORD);
-			await page.getByRole('button', { name: 'Confirm with your password' }).click();
+			await page.waitForLoadState('networkidle');
+			await ask.click();
+			const box = page.getByRole('dialog', { name: 'Confirm it is you' });
+			await box.getByLabel('Password', { exact: true }).fill(PEOPLE_PASSWORD);
+			await box.getByRole('button', { name: 'Confirm with your password' }).click();
+			await expect(box).toBeHidden();
 		}
 		await page.getByRole('button', { name: 'Make new recovery codes' }).click();
 		await expect(page.getByText('Your new codes.')).toBeVisible();

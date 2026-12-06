@@ -178,10 +178,14 @@ test.describe('TSK-D7D015 passkey sign-in, and adding a second passkey', () => {
 		// device that confirms must hold the owner's passkey; it leaves again before the second is made.
 		const owned = readOwner().credentials;
 		await second.restore(owned);
-		const confirm = page.getByRole('button', {
-			name: "Confirm with this device's PIN, fingerprint or face"
-		});
-		if (await confirm.isVisible()) await confirm.click();
+		const open = page.getByRole('button', { name: 'Confirm it is you' });
+		if (await open.isVisible()) {
+			await open.click();
+			await page
+				.getByRole('dialog', { name: 'Confirm it is you' })
+				.getByRole('button', { name: "Confirm with this device's PIN, fingerprint or face" })
+				.click();
+		}
 		await expect(page.getByText('Confirmed.')).toBeVisible();
 		for (const credential of owned) {
 			await second.cdp.send('WebAuthn.removeCredential', {
