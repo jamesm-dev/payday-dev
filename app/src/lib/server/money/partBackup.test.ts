@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseCalDate as d } from '#lib/domain/dates.ts';
 import { minor } from '#lib/domain/money.ts';
-import { checkIn, owner, paymentConfirmation } from '#lib/server/db/schema.ts';
+import { carryPayment, checkIn, owner, paymentConfirmation } from '#lib/server/db/schema.ts';
 import { freshDb } from '#lib/server/db/testing.ts';
 import {
 	backupText,
@@ -178,5 +178,59 @@ describe('TSK-89ee29 a version 3 file restores with no parts and nothing carryin
 		expect(got.paymentConfirmations).toHaveLength(3);
 		expect(got.paymentConfirmations.every((c) => c.paidMinor === null && !c.carries)).toBe(true);
 		expect(await listCarryAnswers(db, 1, await listItems(db, 1))).toEqual([]);
+	});
+});
+
+describe('TSK-89ee29 a backup carries what updates paid on unpaid lines', () => {
+	async function withCarryRow() {
+		const db = await household();
+		const [row] = await db.select({ id: checkIn.id }).from(checkIn);
+		await db.insert(carryPayment).values({
+			ownerId: 1,
+			checkInId: row.id,
+			itemId: 3,
+			sourceDate: '2026-10-15',
+			amountMinor: 700
+		});
+		return db;
+	}
+
+	it('exports the row, restores it, and a second export says the same', async () => {
+		const db = await withCarryRow();
+		const one = await exportBackup(db, 1, T0);
+		expect(one.carryPayments.map((c) => [c.itemId, c.sourceDate, c.amountMinor])).toEqual([
+			[3, '2026-10-15', 700]
+		]);
+		await restoreBackup(db, 1, backupText(one));
+		const again = await exportBackup(db, 1, T0);
+		expect(again.carryPayments).toHaveLength(1);
+		expect(without(again.carryPayments, 'id', 'itemId', 'checkInId')).toEqual(
+			without(one.carryPayments, 'id', 'itemId', 'checkInId')
+		);
+		// The carried amount reaches the engine's answers after a restore.
+		const answers = await listCarryAnswers(db, 1, await listItems(db, 1));
+		expect(answers.map((a) => a.paidLater ?? 0)).toContain(700);
+	});
+
+	it('a version 4 file made before the array existed still restores, with none', async () => {
+		const db = await withCarryRow();
+		const text = await withDoc(db, (doc) => {
+			delete (doc as Record<string, unknown>).carryPayments;
+		});
+		expect(await refusal(db, text)).toBeNull();
+		expect((await exportBackup(db, 1, T0)).carryPayments).toEqual([]);
+	});
+
+	it('refuses a row for a bill or check-in that is not in the file, a negative amount, or a repeat', async () => {
+		const db = await withCarryRow();
+		const rows = (d: Doc) => (d as unknown as { carryPayments: Row[] }).carryPayments;
+		for (const [edit, words] of [
+			[(d: Doc) => (rows(d)[0].itemId = 999), /not in the file/],
+			[(d: Doc) => (rows(d)[0].checkInId = 999), /not in the file/],
+			[(d: Doc) => (rows(d)[0].amountMinor = -1), /whole number|zero|negative|at least/i],
+			[(d: Doc) => rows(d).push({ ...rows(d)[0] }), /more than once|twice|same/i]
+		] as const) {
+			expect(await refusal(db, await withDoc(db, edit))).toMatch(words);
+		}
 	});
 });

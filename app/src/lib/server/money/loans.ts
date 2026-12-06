@@ -20,9 +20,9 @@ import { addDays } from '#lib/domain/dates.ts';
 import { lockOwner } from '#lib/server/db/lock.ts';
 import type { Db } from '#lib/server/db/open.ts';
 import { checkIn, loan, loanBalance } from '#lib/server/db/schema.ts';
-import { occurrenceKey, type PaymentStatus } from './checkinForm.ts';
+import { occurrenceKey, type PaymentChoice } from './checkinForm.ts';
 import type { LoanFields } from './loanForm.ts';
-import { getItem, standingPaidMarks, type Plan } from './store.ts';
+import { getItem, listCarryAnswers, listPaidParts, standingPaidMarks, type Plan } from './store.ts';
 
 /** A stored loan: the domain's `Loan`, plus what only the screens use. */
 export type LoanRecord = Loan & {
@@ -317,24 +317,41 @@ export type LoanExpectation = {
 	paid: Minor;
 };
 
+/** A payment this update asked about, by its key: what was asked (its `left`), and whether it stands alone. */
+export type AskedPayment = { itemId: string; amount: Minor; held: boolean };
+
 /**
  * Each open loan's expected balance at a check-in: its last balance plus the interest its periods
- * charged since, less the payments of its schedule item that went out. A payment is taken off unless
- * this check-in marked it missed; payments marked missed at earlier check-ins come back through
- * `carried` and are taken off only when this one confirms them paid.
+ * charged since, less the payments of its schedule item that went out. A payment is taken off for what
+ * this update asked about it (its `left`, parts and a carry in counted; never the schedule amount) as
+ * far as the answer says it went out: all of it, the part, or none. Parts paid early count on their
+ * own day. Payments marked missed at earlier check-ins come back through `carried` and are taken off
+ * only when this one confirms them paid; an unpaid amount asked on its own line is taken off, today,
+ * for what this update says was paid on it. The loan's own balance at the next step stays the truth.
+ * Without `asked` (no lines known), a payment is its schedule amount less what parts paid.
  */
 export async function loanExpectations(
 	db: Db,
 	ownerId: number,
 	plan: Plan,
-	answers: ReadonlyMap<string, PaymentStatus>,
-	carried: readonly Occurrence[]
+	answers: ReadonlyMap<string, PaymentChoice>,
+	carried: readonly Occurrence[],
+	asked?: ReadonlyMap<string, AskedPayment>
 ): Promise<LoanExpectation[]> {
 	const marks = await standingPaidMarks(db, ownerId, plan.items, plan.settings.timeZone);
+	const parts = await listPaidParts(db, ownerId, plan.items, plan.settings.timeZone);
+	const carryAnswers = await listCarryAnswers(db, ownerId, plan.items);
 	// A payment this update answered "did not go out" is not early: its money is kept (Q2).
 	const missed = new Set([...answers].filter(([, v]) => v === 'missed').map(([k]) => k));
 	const records = await listLoans(db, ownerId);
 	const readAts = await Promise.all(records.map((r) => loanReadAt(db, ownerId, r)));
+	/** What of `base` went out: all, the part (never more than `base`), or none. */
+	const wentOut = (key: string, base: Minor): number => {
+		const choice = answers.get(key);
+		if (choice === 'missed') return 0;
+		if (choice === undefined || choice === 'paid') return base;
+		return Math.min(choice.part, base);
+	};
 	return records.map((record, index) => {
 		const asOf = record.balanceAsOf;
 		const early = earlyLoanPayments({
@@ -342,6 +359,8 @@ export async function loanExpectations(
 			items: plan.items,
 			overrides: plan.overrides,
 			marks,
+			parts,
+			carryAnswers,
 			asOf,
 			readAt: readAts[index],
 			missed
@@ -349,22 +368,34 @@ export async function loanExpectations(
 		const itemPlan = paymentPlanFor(record, plan.items, plan.overrides, asOf, early.keys);
 		const { cadence, dates } = accrualDates(itemPlan, asOf, plan.today);
 
-		const paid = new Map<string, Occurrence>();
+		const paid = new Map<string, { date: CalDate; amount: number }>();
 		const item = plan.items.find((i) => i.id === record.scheduleItemId);
 		if (item) {
 			const mine = plan.overrides.filter((o) => o.itemId === item.id);
 			for (const o of expand([item], mine, addDays(asOf, 1), plan.today)) {
 				const key = occurrenceKey(o.itemId, o.originalDate);
 				// Paid early ones are dropped by `loanPaidList` below.
-				if (answers.get(key) !== 'missed') paid.set(key, o);
+				const base =
+					asked?.get(key)?.amount ?? Math.max(0, o.amount - (early.partsPaid.get(key) ?? 0));
+				const amount = wentOut(key, minor(base));
+				if (amount > 0) paid.set(key, { date: o.date, amount });
 			}
 			for (const o of carried) {
 				const key = occurrenceKey(o.itemId, o.originalDate);
-				if (o.itemId === item.id && answers.get(key) === 'paid') paid.set(key, o);
+				const choice = answers.get(key);
+				if (o.itemId !== item.id || choice === undefined || choice === 'missed') continue;
+				const amount = wentOut(key, asked?.get(key)?.amount ?? o.amount);
+				if (amount > 0) paid.set(key, { date: o.date, amount });
+			}
+			// An unpaid amount asked on its own line, paid now: the money left today.
+			for (const [key, line] of asked ?? []) {
+				if (!line.held || line.itemId !== item.id || !answers.has(key)) continue;
+				const amount = wentOut(key, line.amount);
+				if (amount > 0) paid.set(key, { date: plan.today, amount });
 			}
 		}
 		const paidList = loanPaidList({
-			assumed: [...paid].map(([key, o]) => ({ key, date: o.date, amount: o.amount })),
+			assumed: [...paid].map(([key, o]) => ({ key, date: o.date, amount: minor(o.amount) })),
 			early,
 			today: plan.today
 		});

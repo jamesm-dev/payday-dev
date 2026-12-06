@@ -28,7 +28,7 @@ import {
 } from './checkin.ts';
 import { presentCheckIn } from './checkinView.ts';
 import { seedHousehold } from './seed.ts';
-import { listItems, setBalance, setPaidMark } from './store.ts';
+import { listCarryAnswers, listItems, setBalance, setPaidMark } from './store.ts';
 
 const T0 = new Date('2026-10-16T12:00:00Z');
 const READ = new Date('2026-10-02T12:00:00Z');
@@ -84,8 +84,11 @@ describe('TSK-C00C8A a bill paid early is already answered at the payday update'
 		expect((await getOpenCheckIn(db, 1))!.expectedMinor).toBe(335000);
 		// It is now a line to answer, chosen "missed", and no longer an early line.
 		await finishCheckIn(db, 1, id, T0);
-		expect((await listOutstanding(db, 1, await listItems(db, 1))).map((o) => o.name)).toEqual([
-			'Phone'
+		// Answered from Phase 14 on, it carries: the engine holds it (TSK-d69f36), `outstanding` is for old ones.
+		const items = await listItems(db, 1);
+		expect(await listOutstanding(db, 1, items)).toEqual([]);
+		expect((await listCarryAnswers(db, 1, items)).map((a) => [a.itemId, a.asked, a.paid])).toEqual([
+			['3', 4500, 0]
 		]);
 	});
 

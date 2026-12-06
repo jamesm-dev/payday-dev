@@ -20,6 +20,9 @@
  * 1 and 2 carry no marker and restore into whoever restores them.
  * Version 4 adds every early part (`paidParts`) and, on each confirmation, `paidMinor` and `carries`
  * (ADR-0034). Files of versions 1 to 3 restore with no parts, `paidMinor` null and `carries` false.
+ * Version 4 also holds `carryPayments`, what a payday update paid on an unpaid amount held on its own.
+ * Version 4 was never released, so the array is optional in it: a version 4 file made before it
+ * existed still restores, with none.
  * Version 2 (version 1 had no twice-a-month second day and no main-pay flag). A file with a higher
  * version is refused as "newer"; change the shape, bump the version. A version 1 file is still read:
  * its second day is null and its main pay is inferred, by the rule migration 0003 used.
@@ -41,6 +44,7 @@ import {
 	owner,
 	paidMark,
 	paidPart,
+	carryPayment,
 	paymentConfirmation,
 	scheduleItem
 } from '#lib/server/db/schema.ts';
@@ -158,6 +162,13 @@ export type BackupDocument = {
 		/** Whether the answer carries what is unpaid forward (version 4); false in a parsed older file. */
 		carries: boolean;
 	}[];
+	carryPayments: {
+		id: number;
+		checkInId: number;
+		itemId: number;
+		sourceDate: string;
+		amountMinor: number;
+	}[];
 	loans: {
 		id: number;
 		type: string;
@@ -235,6 +246,9 @@ async function readBackup(db: Db, ownerId: number, now: Date): Promise<BackupDoc
 			.select()
 			.from(paymentConfirmation)
 			.where(inArray(paymentConfirmation.checkInId, checkInIds))
+	);
+	const carryRows = byId(
+		await db.select().from(carryPayment).where(inArray(carryPayment.checkInId, checkInIds))
 	);
 	const loanBalanceRows = byId(
 		await db.select().from(loanBalance).where(inArray(loanBalance.loanId, loanIds))
@@ -333,6 +347,13 @@ async function readBackup(db: Db, ownerId: number, now: Date): Promise<BackupDoc
 			status: p.status,
 			paidMinor: p.paidMinor,
 			carries: p.carries
+		})),
+		carryPayments: carryRows.map((p) => ({
+			id: p.id,
+			checkInId: p.checkInId,
+			itemId: p.itemId,
+			sourceDate: p.sourceDate,
+			amountMinor: p.amountMinor
 		})),
 		loans: loans.map((l) => ({
 			id: l.id,
@@ -741,6 +762,20 @@ export function parseBackup(text: string): ParsedBackup {
 		once(confirmedSeen, 'a confirmation', 'payment', row.checkInId, row.itemId, row.originalDate);
 		return row;
 	});
+	// Version 4 and up, and optional there (see the header); an older file has none.
+	const carryRead = version >= 4 && 'carryPayments' in doc ? doc : { carryPayments: [] };
+	const carrySeen = new Set<string>();
+	const carryPayments = table(carryRead, 'carryPayments', (f) => {
+		const row = {
+			id: 0,
+			checkInId: f.ref('checkInId', checkIns.ids, 'check-in'),
+			itemId: f.ref('itemId', items.ids, 'item'),
+			sourceDate: f.date('sourceDate'),
+			amountMinor: f.atLeast('amountMinor', 0)
+		};
+		once(carrySeen, 'a carried payment', 'line', row.checkInId, row.itemId, row.sourceDate);
+		return row;
+	});
 	const loans = table(doc, 'loans', (f) => ({
 		id: 0,
 		type: f.oneOf('type', isLoanType),
@@ -792,6 +827,7 @@ export function parseBackup(text: string): ParsedBackup {
 		expenses: withIds(expenses),
 		checkIns: withIds(checkIns),
 		paymentConfirmations: withIds(confirmations),
+		carryPayments: withIds(carryPayments),
 		loans: withIds(loans),
 		loanBalances: withIds(loanBalances)
 	};
@@ -895,6 +931,15 @@ async function importBackup(tx: Tx, ownerId: number, b: ParsedBackup): Promise<R
 		await tx.insert(paymentConfirmation).values({
 			...p,
 			id: undefined,
+			checkInId: to(checkInIds, p.checkInId),
+			itemId: to(itemIds, p.itemId)
+		});
+	}
+	for (const p of b.carryPayments) {
+		await tx.insert(carryPayment).values({
+			...p,
+			id: undefined,
+			ownerId,
 			checkInId: to(checkInIds, p.checkInId),
 			itemId: to(itemIds, p.itemId)
 		});

@@ -667,7 +667,8 @@ describe('TSK-86C4B3 the committed fixture restores to the number it was made wi
 			...Object.fromEntries(
 				Object.entries(rest).flatMap(([k, v]) => [
 					[k, v],
-					...(k === 'paidMarks' ? [['paidParts', []]] : [])
+					...(k === 'paidMarks' ? [['paidParts', []]] : []),
+					...(k === 'paymentConfirmations' ? [['carryPayments', []]] : [])
 				])
 			),
 			scheduleItems: v1.scheduleItems.map((i: Record<string, unknown>) =>
@@ -1024,6 +1025,7 @@ describe('TSK-258eac TSK-125906 a backup belongs to one person: theirs only, and
 			'expenses',
 			'checkIns',
 			'paymentConfirmations',
+			'carryPayments',
 			'loans',
 			'loanBalances'
 		] as const) {

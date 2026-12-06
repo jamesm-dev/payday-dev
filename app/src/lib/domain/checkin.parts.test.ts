@@ -217,3 +217,41 @@ describe('TSK-068ff0 an answered payment inside the window is asked again at wha
 		});
 	});
 });
+
+describe('TSK-068ff0 an answered payment moved into the window is asked less what was paid later', () => {
+	// Phone is 5000 on the 25th. Nov 25 was not paid (5000 carries); 2000 was paid on its held line at a
+	// later update. The owner then moves Nov 25 to Dec 6, inside the update from Dec 1 to Dec 10.
+	const moved = {
+		itemId: 'phone',
+		originalDate: d('2026-11-25'),
+		action: 'change' as const,
+		date: d('2026-12-06')
+	};
+	const asked = (paidLater: number | undefined) =>
+		paymentsSince({
+			items,
+			overrides: [moved],
+			since: d('2026-12-01'),
+			today: d('2026-12-10'),
+			sinceReadAt: '2026-12-01T09:00:00Z',
+			carryAnswers: [
+				{
+					...answer('phone', '2026-11-25', 5000, 0, '2026-12-01T12:00:00Z'),
+					...(paidLater === undefined ? {} : { paidLater: minor(paidLater) })
+				}
+			]
+		}).asked.find((o) => o.itemId === 'phone');
+
+	it('nothing paid later: asked all 5000', () => {
+		expect(asked(undefined)?.amount).toBe(5000);
+	});
+
+	it('2000 paid later: asked 5000 - 2000 = 3000', () => {
+		expect(asked(2000)?.amount).toBe(3000);
+	});
+
+	it('5000 or more paid later: nothing is left to ask', () => {
+		expect(asked(5000)).toBeUndefined();
+		expect(asked(9000)).toBeUndefined();
+	});
+});

@@ -26,6 +26,7 @@ import { lockOwner, OWNER_GONE } from '#lib/server/db/lock.ts';
 import type { Db } from '#lib/server/db/open.ts';
 import {
 	account,
+	carryPayment,
 	checkIn,
 	occurrenceOverride,
 	owner,
@@ -751,13 +752,27 @@ export async function listPaidParts(
 	}));
 }
 
+/** The carry payments of finished check-ins: what updates paid on an unpaid line (ADR-0034). */
+export async function listCarryPayments(db: Db, ownerId: number) {
+	return db
+		.select({
+			itemId: carryPayment.itemId,
+			sourceDate: carryPayment.sourceDate,
+			amountMinor: carryPayment.amountMinor
+		})
+		.from(carryPayment)
+		.innerJoin(checkIn, eq(checkIn.id, carryPayment.checkInId))
+		.where(and(eq(checkIn.ownerId, ownerId), isNotNull(checkIn.finishedAt)));
+}
+
 /**
  * The payday-update answers given from Phase 14 on, as the engine reads them. Only finished
  * check-ins count, and the latest answer for a payment wins (the order `latestAnswers` uses): when
  * that latest answer is an old one (`carries` false), the payment has no carry answer. `asked` is
  * what the update showed as left; `paid` is all of it for "paid", the part for a part answer and 0 for
  * "not paid". A part answer is stored as status `missed` with `paid_minor` set, so an older version of
- * the code reading it sees "did not go out" and errs low.
+ * the code reading it sees "did not go out" and errs low. `paidLater` is what later updates paid on the
+ * unpaid line the answer left (`carry_payment`, never a rewrite of the answer).
  */
 export async function listCarryAnswers(
 	db: Db,
@@ -766,8 +781,41 @@ export async function listCarryAnswers(
 ): Promise<CarryAnswer[]> {
 	const known = new Set(items.map((i) => Number(i.id)));
 	if (known.size === 0) return [];
+	// Every finished answer, oldest first: `answeredAt` is when a payment FIRST carried an unpaid
+	// amount. A held line is never re-answered (it is settled in `carry_payment`); the way a payment
+	// is answered twice is a move: an answered payment moved into a later update's window is asked
+	// again. Its carry still dates from the first answer that left something unpaid, so a part or mark
+	// made after that moment pays the carry first. An answer that leaves nothing unpaid ends the
+	// carry, so a later "not paid" starts a new one dated from itself.
+	const answered = await db
+		.select({ pc: paymentConfirmation, finishedAt: checkIn.finishedAt })
+		.from(paymentConfirmation)
+		.innerJoin(checkIn, eq(checkIn.id, paymentConfirmation.checkInId))
+		.where(and(eq(checkIn.ownerId, ownerId), isNotNull(checkIn.finishedAt)))
+		.orderBy(checkIn.finishedAt, checkIn.id);
+	const latest = new Map<string, { pc: AnswerRow; at: string }>();
+	const firstUnpaid = new Map<string, string>();
+	for (const { pc, finishedAt } of answered) {
+		const key = occurrenceKey(String(pc.itemId), pc.originalDate);
+		const at = finishedAt ?? '';
+		latest.set(key, { pc, at });
+		if (!pc.carries) {
+			firstUnpaid.delete(key);
+			continue;
+		}
+		const paid =
+			pc.status === 'paid' ? pc.amountMinor : Math.min(pc.paidMinor ?? 0, pc.amountMinor);
+		if (paid >= pc.amountMinor) firstUnpaid.delete(key);
+		else if (!firstUnpaid.has(key)) firstUnpaid.set(key, at);
+	}
+	// What later updates paid on an unpaid line, by the payment its carry came out of.
+	const paidLater = new Map<string, number>();
+	for (const row of await listCarryPayments(db, ownerId)) {
+		const key = occurrenceKey(String(row.itemId), row.sourceDate);
+		paidLater.set(key, (paidLater.get(key) ?? 0) + row.amountMinor);
+	}
 	const out: CarryAnswer[] = [];
-	for (const { pc, finishedAt: at } of (await latestFinishedAnswers(db, ownerId)).values()) {
+	for (const [key, { pc, at }] of latest) {
 		if (!pc.carries || !known.has(pc.itemId)) continue;
 		const paid =
 			pc.status === 'paid' ? pc.amountMinor : Math.min(pc.paidMinor ?? 0, pc.amountMinor);
@@ -776,7 +824,8 @@ export async function listCarryAnswers(
 			originalDate: parseCalDate(pc.originalDate),
 			asked: minor(pc.amountMinor),
 			paid: minor(paid),
-			answeredAt: at
+			answeredAt: firstUnpaid.get(key) ?? at,
+			...((paidLater.get(key) ?? 0) > 0 ? { paidLater: minor(paidLater.get(key)!) } : {})
 		});
 	}
 	return out.sort(

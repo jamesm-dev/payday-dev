@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { parseCalDate as d } from '#lib/domain/dates.ts';
 import { minor } from '#lib/domain/money.ts';
 import { freshDb } from '#lib/server/db/testing.ts';
-import { checkIn, owner, paymentConfirmation } from '#lib/server/db/schema.ts';
+import { carryPayment, checkIn, owner, paymentConfirmation } from '#lib/server/db/schema.ts';
 import {
 	CheckInError,
 	acknowledgeSpending,
@@ -31,7 +31,7 @@ import {
 import { computeSafe } from './home.ts';
 import { presentCheckIn, presentDone, presentHistory } from './checkinView.ts';
 import { seedHousehold } from './seed.ts';
-import { getBalance, listItems, setBalance, updateItem } from './store.ts';
+import { getBalance, listCarryAnswers, listItems, setBalance, updateItem } from './store.ts';
 
 const T0 = new Date('2026-10-16T12:00:00Z');
 const T0_END = new Date('2026-10-16T12:04:12Z');
@@ -197,12 +197,14 @@ describe('TSK-6553DA a missed payment stays reserved and reappears until confirm
 		await expect(savePayments(db, 1, row.id, T0, new Map())).rejects.toThrow('needs an answer');
 	});
 
-	it('after finishing, the missed payment is outstanding and the number holds it back: 275060', async () => {
+	it('after finishing, the missed payment is owed and the number holds it back: 275060', async () => {
 		const db = await household();
 		await firstCheckIn(db);
-		const outstanding = await listOutstanding(db, 1, await listItems(db, 1));
-		expect(outstanding.map((o) => [o.itemId, o.originalDate, o.amount])).toEqual([
-			['3', '2026-10-15', 4500]
+		// An answer given from Phase 14 on carries: the engine reads it (TSK-d69f36), not `outstanding`.
+		expect(await listOutstanding(db, 1, await listItems(db, 1))).toEqual([]);
+		const answers = await listCarryAnswers(db, 1, await listItems(db, 1));
+		expect(answers.map((a) => [a.itemId, a.originalDate, a.asked, a.paid])).toEqual([
+			['3', '2026-10-15', 4500, 0]
 		]);
 		// 300000 - 10286 - 4154 held - 6000 card - 4500 owed, as in domain/checkin.test.ts.
 		const computed = await computeSafe(db, 1, T0);
@@ -226,10 +228,11 @@ describe('TSK-6553DA a missed payment stays reserved and reappears until confirm
 		await savePay(db, 1, second.id, { landed: true, amount: minor(185000) });
 		await saveBalanceStep(db, 1, second.id, T1, minor(470000));
 		await acknowledgeSpending(db, 1, second.id);
+		// The unpaid phone bill is a line of its own, answered through the payment it came from.
 		const lines = paymentLines((await checkInContext(db, 1, T1))!);
-		expect(lines.map((l) => [l.occurrence.name, l.carried])).toEqual([
-			['Phone', true],
-			['Credit card minimum', false]
+		expect(lines.map((l) => [l.occurrence.name, l.key])).toEqual([
+			['Phone', 'carry:3|2026-10-15'],
+			['Credit card minimum', '4|2026-10-28']
 		]);
 		// Expected for now: 300000 + 185000 - 6000 (card; the owed phone bill is not assumed paid).
 		expect((await getOpenCheckIn(db, 1))?.expectedMinor).toBe(479000);
@@ -241,15 +244,22 @@ describe('TSK-6553DA a missed payment stays reserved and reappears until confirm
 			second.id,
 			T1,
 			new Map([
-				['3|2026-10-15', 'paid'],
+				['carry:3|2026-10-15', 'paid'],
 				['4|2026-10-28', 'paid']
 			])
 		);
 		expect(await getOpenCheckIn(db, 1)).toMatchObject({ expectedMinor: 474500, spentMinor: 4500 });
 		// Until the check-in is finished, the earlier answer still stands.
-		expect(await listOutstanding(db, 1, await listItems(db, 1))).toHaveLength(1);
+		const items = await listItems(db, 1);
+		expect((await listCarryAnswers(db, 1, items)).map((a) => a.paid)).toEqual([0]);
 		await finishCheckIn(db, 1, second.id, T1);
-		expect(await listOutstanding(db, 1, await listItems(db, 1))).toEqual([]);
+		// The held phone bill is settled in its own row; the answer it came from is not rewritten.
+		expect(
+			(await listCarryAnswers(db, 1, items)).map((a) => [a.itemId, a.paid, a.paidLater ?? 0])
+		).toEqual([
+			['3', 0, 4500],
+			['4', 6000, 0]
+		]);
 	});
 
 	it('a payment marked missed twice stays outstanding once, not twice', async () => {
@@ -265,14 +275,21 @@ describe('TSK-6553DA a missed payment stays reserved and reappears until confirm
 			second.id,
 			T1,
 			new Map([
-				['3|2026-10-15', 'missed'],
+				['carry:3|2026-10-15', 'missed'],
 				['4|2026-10-28', 'paid']
 			])
 		);
 		await finishCheckIn(db, 1, second.id, T1);
-		const outstanding = await listOutstanding(db, 1, await listItems(db, 1));
-		expect(outstanding.map((o) => o.itemId)).toEqual(['3']);
-		expect(await db.select().from(paymentConfirmation)).toHaveLength(3);
+		// One answer for the phone bill, the latest, still owing all of it.
+		const answers = await listCarryAnswers(db, 1, await listItems(db, 1));
+		expect(answers.filter((a) => a.itemId === '3').map((a) => [a.asked, a.paid])).toEqual([
+			[4500, 0]
+		]);
+		// The first answer and the card; the held phone bill left a row of its own in carry_payment.
+		expect(await db.select().from(paymentConfirmation)).toHaveLength(2);
+		expect((await db.select().from(carryPayment)).map((r) => [r.itemId, r.amountMinor])).toEqual([
+			[3, 0]
+		]);
 	});
 });
 
@@ -293,7 +310,9 @@ describe('TSK-7DCF09 finishing saves the balance as of today and ends on the pla
 			['Pay', true]
 		]);
 		expect(done.upcomingOut).toBe('$60.00');
-		expect(done.owed).toEqual([{ name: 'Phone', date: 'Thu, Oct 15 2026', amount: '$45.00' }]);
+		// Answered after Phase 14, so it is a carried amount, not an old "still to pay" line.
+		expect(done.owed).toEqual([]);
+		expect(done.carried).toEqual(['Phone: not paid; $45.00 goes on to Sun, Nov 15 2026']);
 		expect(done.home).toMatchObject({ state: 'ready', amount: '$2,750.60' });
 		// Today is a payday, so the first paycheck is today's: it covers (Oct 16, Oct 30].
 		expect(done.first).toMatchObject({ iso: '2026-10-16', isToday: true, left: '$1,752.09' });
@@ -356,7 +375,7 @@ describe('TSK-52A3DB each check-in is saved with its date, numbers and duration'
 			second.id,
 			T1,
 			new Map([
-				['3|2026-10-15', 'paid'],
+				['carry:3|2026-10-15', 'paid'],
 				['4|2026-10-28', 'paid']
 			])
 		);

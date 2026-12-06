@@ -1,6 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { getDb } from '#lib/server/db/index.ts';
 import {
+	ANSWERS_CHANGED,
 	CheckInError,
 	acknowledgeSpending,
 	discardCheckIn,
@@ -19,13 +20,16 @@ import {
 import {
 	checkCurrentBalance,
 	checkPayAnswer,
-	checkPaymentAnswers
+	checkPaymentAnswers,
+	partField,
+	statusField
 } from '#lib/server/money/checkinForm.ts';
 import { checkLoanAnswers, loanField } from '#lib/server/money/loanForm.ts';
 import { openLoanIds } from '#lib/server/money/loans.ts';
 import { presentCheckIn } from '#lib/server/money/checkinView.ts';
 import { readForm, requireOwner } from '#lib/server/money/request.ts';
 import { getOwner } from '#lib/server/money/store.ts';
+import { moneyText } from '#lib/format.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /*
@@ -118,17 +122,32 @@ export const actions: Actions = {
 				? earlyLines(ctx).flatMap((e) => (form[`status:${e.key}`] === 'missed' ? [e.key] : []))
 				: []
 		);
-		const keys = ctx ? paymentLines(ctx, missed).map((l) => l.key) : [];
-		const answers = checkPaymentAnswers(form, keys);
+		const lines = ctx ? paymentLines(ctx, missed) : [];
+		const keys = lines.map((l) => l.key);
+		// What each line asked, from the server's own working: a part must be less than it.
+		const limits = new Map(lines.map((l) => [l.key, l.occurrence.amount]));
+		const currency = ctx?.plan.settings.currency ?? null;
+		const answers = checkPaymentAnswers(form, keys, limits, (n) => moneyText(n, currency));
 		if (!answers.ok) {
 			const values: Record<string, string> = {};
 			for (const key of keys) {
-				const v = form[`status:${key}`];
+				const v = form[statusField(key)];
 				if (typeof v === 'string') values[key] = v;
+				const part = form[partField(key)];
+				if (typeof part === 'string') values[partField(key)] = part;
 			}
 			return fail(400, { step: 'payments', values, problems: answers.problems });
 		}
-		await guarded(() => savePayments(db, ownerId, open.id, now, answers.value));
+		try {
+			await savePayments(db, ownerId, open.id, now, answers.value);
+		} catch (error) {
+			// The payments changed since the page was drawn: say so, rather than quietly reloading.
+			if (error instanceof CheckInError && error.message === ANSWERS_CHANGED) {
+				return fail(409, { step: 'payments', values: {}, problems: { changed: ANSWERS_CHANGED } });
+			}
+			if (error instanceof CheckInError) redirect(303, '/checkin');
+			throw error;
+		}
 		redirect(303, '/checkin');
 	},
 
@@ -151,7 +170,11 @@ export const actions: Actions = {
 
 	finish: async ({ locals }) => {
 		const { ownerId, db, open } = await current(locals);
-		await guarded(() => finishCheckIn(db, ownerId, open.id, new Date()));
+		const finished = await guarded(() => finishCheckIn(db, ownerId, open.id, new Date()));
+		// The payments changed since they were answered: back at the payments step, with the reason.
+		if (finished.finishedAt === null) {
+			return fail(409, { step: 'payments', values: {}, problems: { changed: ANSWERS_CHANGED } });
+		}
 		redirect(303, '/checkin/done');
 	},
 

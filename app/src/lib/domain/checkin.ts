@@ -9,7 +9,7 @@
  */
 import { addDays, type CalDate } from './dates.ts';
 import { ledger, type CarrySource } from './carry.ts';
-import { add, sub, sum, type Minor } from './money.ts';
+import { add, minor, sub, sum, type Minor } from './money.ts';
 import { earlyKey, earlyPayments, markCounts } from './safeToSpend.ts';
 import {
 	expand,
@@ -202,16 +202,19 @@ export function paymentsSince(input: {
 		const key = earlyKey(o.itemId, o.originalDate);
 		if (early.has(key)) continue;
 		const entry = walk.entries.get(key);
-		if (!entry || (entry.carriedIn === 0 && entry.partsTotal === 0)) {
+		if (!entry || (entry.carriedIn === 0 && entry.partsTotal === 0 && entry.paidLater === 0)) {
 			asked.push(o);
 			continue;
 		}
 		// An answered payment is asked again, at what was unpaid before its answer.
 		const answeredAgain = entry.settledBy === 'answer';
 		if (entry.left === 0 && !answeredAgain) continue;
+		// What later updates paid on the unpaid line the answer left comes off what is asked again.
+		const amount = answeredAgain ? Math.max(0, entry.unpaid - entry.paidLater) : entry.left;
+		if (answeredAgain && amount === 0) continue;
 		asked.push({
 			...o,
-			amount: answeredAgain ? entry.unpaid : entry.left,
+			amount: minor(amount),
 			full: o.amount,
 			...(entry.partsTotal > 0 ? { paidSoFar: entry.partsTotal } : {}),
 			...(entry.carriedIn > 0 && entry.carriedFrom

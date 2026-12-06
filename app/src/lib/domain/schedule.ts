@@ -83,6 +83,11 @@ export type CarryAnswer = {
 	 * payment's own amount, not at this carry. Compared as instants (`Date.parse`), never as strings.
 	 */
 	answeredAt: string;
+	/**
+	 * What later payday updates paid toward what this answer left unpaid (ADR-0034): it lowers what the
+	 * answer carries on, and nothing else about it. Absent or 0 for an answer nothing was paid on.
+	 */
+	paidLater?: Minor;
 };
 
 /** Changes one occurrence, named by the date the rule gave it, without touching the rule. */

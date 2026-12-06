@@ -3,6 +3,7 @@
  * it shows, and what to prefill. The server does all of it; the page only prints.
  */
 import { addDays, type CalDate } from '#lib/domain/dates.ts';
+import { ledger } from '#lib/domain/carry.ts';
 import { formatMinor } from '#lib/domain/money.ts';
 import { nextPayday, paydays } from '#lib/domain/periods.ts';
 import { planPaychecks } from '#lib/domain/plan.ts';
@@ -14,15 +15,21 @@ import {
 	cardSpentOf,
 	checkInContext,
 	earlyLines,
+	finishedAnswerRows,
+	finishedCarryRows,
 	getLatestFinished,
 	getOpenCheckIn,
 	listFinished,
 	loanLines,
-	paymentLines,
-	savedAnswers,
+	partLines,
+	savedCarryPayments,
+	savedLines,
 	scheduledPay,
-	type CheckInRow
+	type CheckInRow,
+	type PaymentLine,
+	type SavedRow
 } from './checkin.ts';
+import { occurrenceKey } from './checkinForm.ts';
 import { buildHome, type HomeView } from './home.ts';
 import { countingExpenses } from './expenses.ts';
 import { checkInBalances, listLoans } from './loans.ts';
@@ -168,9 +175,27 @@ export type CheckInView =
 				key: string;
 				name: string;
 				date: string;
+				/** What is left to pay: the carry in counted, the parts taken off. */
 				amount: string;
+				/** "7,500 left of 15,000", "15,000 + 7,500 unpaid from Oct 25", or the held amount's sentence. */
+				detail: string | null;
 				carried: boolean;
-				chosen: 'paid' | 'missed' | '';
+				/** An unpaid amount asked on its own line. */
+				held: boolean;
+				/** Another payment of it follows, so what stays unpaid goes on to it; otherwise it stays owed. */
+				goesOn: boolean;
+				chosen: 'paid' | 'missed' | 'part' | '';
+				/** What the amount box starts with: the saved part, in plain digits. */
+				part: string;
+			}[];
+			/** Parts paid early and due in this update's window: counted already, so no answer is needed. */
+			parts: {
+				key: string;
+				name: string;
+				date: string;
+				amount: string;
+				/** "Mon, Nov 16". */
+				paidOn: string;
 			}[];
 			/** Paid early and due in this update's window: already answered, so no answer is needed. */
 			early: {
@@ -207,6 +232,7 @@ export type CheckInView =
 			/** Logged against everything spent, card purchases included; null when nothing was logged. */
 			comparison: LoggedWords | null;
 			paidCount: number;
+			/** Not paid in full: what is unpaid, and what goes on to the next payment. */
 			missed: { name: string; amount: string }[];
 	  });
 
@@ -310,12 +336,19 @@ export async function presentCheckIn(
 			};
 		}
 		case 'payments': {
-			const answers = await savedAnswers(db, ownerId, open.id);
+			const { lines, choices } = await savedLines(db, ownerId, ctx, open.id);
 			// A bill marked paid on the plan starts ticked; an answer already given here stands.
 			// One paid early is not here: it is answered already (below) unless this update says it
 			// did not go out, and then its saved answer, "missed", is the one shown.
 			const paid = await paidOccurrences(db, ownerId, plan.items);
-			const missed = new Set([...answers].filter(([, v]) => v === 'missed').map(([k]) => k));
+			const hasNext = (l: PaymentLine) => {
+				const item = plan.items.find((i) => i.id === l.occurrence.itemId);
+				if (!item) return false;
+				const from = addDays(l.occurrence.date, 1);
+				const mine = plan.overrides.filter((o) => o.itemId === item.id);
+				return expand([item], mine, from, addDays(from, 400)).length > 0;
+			};
+			const missed = new Set([...choices].filter(([, v]) => v === 'missed').map(([k]) => k));
 			return {
 				...common,
 				step: 'payments',
@@ -327,21 +360,43 @@ export async function presentCheckIn(
 					amount: money(line.occurrence.amount),
 					paidOn: dateText(line.paidOn)
 				})),
-				lines: paymentLines(ctx, missed).map((l) => ({
-					key: l.key,
-					name: l.occurrence.name,
-					date: dateText(l.occurrence.date),
-					amount: money(l.occurrence.amount),
-					carried: l.carried,
-					chosen: answers.get(l.key) ?? (paid.has(l.key) ? ('paid' as const) : '')
-				}))
+				parts: partLines(ctx, missed).map(({ key, line }) => ({
+					key: `${key}|${line.partId}`,
+					name: line.occurrence.name,
+					date: dateText(line.occurrence.date),
+					amount: money(line.occurrence.amount),
+					paidOn: dateText(line.paidOn)
+				})),
+				lines: lines.map((l) => {
+					const choice = choices.get(l.key);
+					return {
+						key: l.key,
+						name: l.occurrence.name,
+						date: l.held ? '' : dateText(l.occurrence.date),
+						amount: money(l.occurrence.amount),
+						detail: lineDetail(l, money),
+						carried: l.carried,
+						held: l.held !== undefined,
+						goesOn: hasNext(l),
+						chosen:
+							choice === undefined
+								? !l.held && paid.has(l.key)
+									? ('paid' as const)
+									: ('' as const)
+								: typeof choice === 'object'
+									? ('part' as const)
+									: choice,
+						part: typeof choice === 'object' ? plain(choice.part) : ''
+					};
+				})
 			};
 		}
 		default: {
-			const answers = await savedAnswers(db, ownerId, open.id);
-			const missed = new Set([...answers].filter(([, v]) => v === 'missed').map(([k]) => k));
-			const lines = paymentLines(ctx, missed);
-			const early = earlyLines(ctx, missed);
+			const { lines, choices } = await savedLines(db, ownerId, ctx, open.id);
+			const early = earlyLines(
+				ctx,
+				new Set([...choices].filter(([, v]) => v === 'missed').map(([k]) => k))
+			);
 			const counting = await countingExpenses(db, ownerId);
 			return {
 				...common,
@@ -356,13 +411,114 @@ export async function presentCheckIn(
 					counting.expenses.length > 0 ? counting.total : null,
 					currency
 				),
-				paidCount: lines.filter((l) => answers.get(l.key) === 'paid').length + early.length,
-				missed: lines
-					.filter((l) => answers.get(l.key) === 'missed')
-					.map((l) => ({ name: l.occurrence.name, amount: money(l.occurrence.amount) }))
+				paidCount: lines.filter((l) => choices.get(l.key) === 'paid').length + early.length,
+				missed: lines.flatMap((l) => {
+					const choice = choices.get(l.key);
+					if (choice === 'paid' || choice === undefined) return [];
+					const unpaid =
+						choice === 'missed' ? l.occurrence.amount : l.occurrence.amount - choice.part;
+					return [{ name: l.occurrence.name, amount: money(unpaid) }];
+				})
 			};
 		}
 	}
+}
+
+/**
+ * What a payment line says besides its amount: what parts paid, what came in unpaid from before, or
+ * (for an unpaid amount on its own line) where it came from.
+ */
+function lineDetail(line: PaymentLine, money: (n: number) => string): string | null {
+	if (line.held) {
+		return `${money(line.occurrence.amount)} still unpaid from ${dateText(line.held.carriedFrom)}`;
+	}
+	const unpaid =
+		line.carriedIn !== undefined && line.carriedFrom !== undefined
+			? `${money(line.full ?? 0)} + ${money(line.carriedIn)} unpaid from ${dateText(line.carriedFrom)}`
+			: null;
+	if (line.paidSoFar !== undefined) {
+		const of = money(line.occurrence.amount + line.paidSoFar);
+		const left = `${money(line.occurrence.amount)} left of ${of}`;
+		return unpaid ? `${left}: ${unpaid}` : left;
+	}
+	return unpaid;
+}
+
+/**
+ * Each finished update's answers with what the same payment had been paid at its previous answer, so a
+ * re-answer says what was paid then, not the total again.
+ */
+function withBefore(
+	all: ReadonlyMap<number, SavedRow[]>
+): Map<number, { row: SavedRow; before: number; same: boolean }[]> {
+	const was = new Map<string, { paid: number; amount: number }>();
+	const paidOf = (r: SavedRow) => (r.status === 'paid' ? r.amountMinor : (r.paidMinor ?? 0));
+	const out = new Map<number, { row: SavedRow; before: number; same: boolean }[]>();
+	for (const id of [...all.keys()].sort((a, b) => a - b)) {
+		const list: { row: SavedRow; before: number; same: boolean }[] = [];
+		for (const row of all.get(id)!) {
+			const prev = was.get(occurrenceKey(String(row.itemId), row.originalDate));
+			list.push({
+				row,
+				before: prev?.paid ?? 0,
+				// Identical to the payment's previous answer: nothing to say that was not said then.
+				same: prev !== undefined && prev.paid === paidOf(row) && prev.amount === row.amountMinor
+			});
+		}
+		for (const { row } of list) {
+			was.set(occurrenceKey(String(row.itemId), row.originalDate), {
+				paid: paidOf(row),
+				amount: row.amountMinor
+			});
+		}
+		out.set(id, list);
+	}
+	return out;
+}
+
+/** The rows of one update worth a note: only a row identical to the payment's previous answer is dropped. */
+function noted<T extends { same: boolean }>(list: readonly T[]): T[] {
+	return list.filter((x) => !x.same);
+}
+
+/**
+ * What an update paid on an unpaid line, in words from the line's own figures: "Rent: paid 4,000.00 of
+ * 10,000.00; 6,000.00 goes on to ...". Null when nothing is left unpaid.
+ */
+function carryNote(
+	name: string,
+	paid: number,
+	remaining: number,
+	money: (n: number) => string,
+	where: string
+): string | null {
+	if (remaining <= 0) return null;
+	return paid > 0
+		? `${name}: paid ${money(paid)} of ${money(paid + remaining)} that was unpaid; ${money(remaining)} ${where}`
+		: `${name}: not paid; ${money(remaining)} that was unpaid ${where}`;
+}
+
+/**
+ * One answer in words: "Rent: paid 2,000 of 5,000; 3,000 goes on to Sun, Nov 25 2026". An answer that
+ * settles an unpaid amount in steps says what was paid now. Null when it was paid in full or is an old
+ * answer that carries nothing. `where` finishes the sentence.
+ */
+function answerNote(
+	row: Pick<SavedRow, 'status' | 'amountMinor' | 'paidMinor' | 'carries'>,
+	before: number,
+	name: string,
+	money: (n: number) => string,
+	where: string
+): string | null {
+	if (row.status === 'paid' || !row.carries) return null;
+	const paid = row.paidMinor ?? 0;
+	const rest = money(row.amountMinor - paid);
+	if (paid - before > 0) {
+		return before > 0
+			? `${name}: paid ${money(paid - before)} more (${money(paid)} of ${money(row.amountMinor)} in all); ${rest} ${where}`
+			: `${name}: paid ${money(paid)} of ${money(row.amountMinor)}; ${rest} ${where}`;
+	}
+	return `${name}: not paid; ${rest} ${where}`;
 }
 
 export type PlanLine = { date: string; name: string; amount: string; incoming: boolean };
@@ -380,6 +536,8 @@ export type DonePage = {
 	upcomingOut: string;
 	/** Payments marked missed and still owed, which the number already holds back. */
 	owed: { name: string; date: string; amount: string }[];
+	/** What this payday update left unpaid and where it goes on to: a part, or a payment not paid. */
+	carried: string[];
 	home: HomeView;
 	first: PaycheckView | null;
 };
@@ -412,6 +570,65 @@ export async function presentDone(db: Db, ownerId: number, now: Date): Promise<D
 	for (const o of coming) if (o.kind !== 'income') out += o.amount;
 	const first = planPaychecks(plan.items, plan.overrides, today, 1, paidMarks)[0];
 
+	// What the update just saved left unpaid, and where it goes on to (the walk the number reads).
+	const walk = ledger({
+		items: plan.items,
+		overrides: plan.overrides,
+		today,
+		paidParts: ctx.parts,
+		paidMarks: ctx.marks,
+		carryAnswers: ctx.carryAnswers
+	});
+	// Follows the chain: an answer that was itself answered again in the same stretch passes the
+	// carry on to the payment after, and so on, until a payment that holds it or none is left.
+	const whereTo = (start: string): string => {
+		let key = start;
+		let target: CalDate | null = null;
+		for (let hops = 0; hops < 1000; hops++) {
+			let next = null;
+			for (const entry of walk.entries.values()) {
+				const source = entry.carrySource;
+				if (source && occurrenceKey(source.itemId, source.originalDate) === key) next = entry;
+			}
+			if (!next) {
+				return target === null
+					? 'stays owed until a payday update says it was paid'
+					: `goes on to ${dateText(target)}`;
+			}
+			target = next.occurrence.date;
+			if (next.settledBy === 'answer' && next.carryOut > 0) {
+				key = occurrenceKey(next.occurrence.itemId, next.occurrence.originalDate);
+				continue;
+			}
+			return `goes on to ${dateText(next.occurrence.date)}`;
+		}
+		return 'goes on to the next payment';
+	};
+	const carried: string[] = [];
+	const nameOf = (itemId: number | string) =>
+		plan.items.find((i) => i.id === String(itemId))?.name ?? 'A payment';
+	const before = withBefore(await finishedAnswerRows(db, ownerId)).get(last.id) ?? [];
+	for (const { row, before: was } of noted(before)) {
+		const key = occurrenceKey(String(row.itemId), row.originalDate);
+		const note = answerNote(row, was, nameOf(row.itemId), money, whereTo(key));
+		if (note) carried.push(note);
+	}
+	// An unpaid line settled at this update, from its own figures: what was paid now, what is still
+	// unpaid (the walk the number reads) and where it goes. Fully paid, there is nothing to say.
+	for (const [key, paid] of await savedCarryPayments(db, ownerId, last.id)) {
+		let remaining = 0;
+		for (const entry of walk.entries.values()) {
+			const src = entry.carrySource;
+			if (src && occurrenceKey(src.itemId, src.originalDate) === key) remaining = entry.carryLeft;
+		}
+		for (const owed of walk.owedAlone) {
+			if (occurrenceKey(owed.source.itemId, owed.source.originalDate) === key)
+				remaining = owed.amount;
+		}
+		const note = carryNote(nameOf(key.split('|')[0]), paid, remaining, money, whereTo(key));
+		if (note) carried.push(note);
+	}
+
 	return {
 		today,
 		date: dateText(last.asOf as CalDate),
@@ -431,6 +648,7 @@ export async function presentDone(db: Db, ownerId: number, now: Date): Promise<D
 			date: dateText(o.date),
 			amount: money(o.amount)
 		})),
+		carried,
 		home: await buildHome(db, ownerId, now),
 		first: first
 			? presentPaycheck(first, today, currency, {
@@ -450,9 +668,11 @@ export type HistoryRow = {
 	spending: SpendingWords;
 	duration: string;
 	logged: string | null;
+	/** Payments this update left unpaid, in words. */
+	carried: string[];
 };
 
-function historyRow(row: CheckInRow, today: CalDate, currency: string | null): HistoryRow {
+function historyRow(row: CheckInRow, currency: string | null, carried: string[]): HistoryRow {
 	const money = (n: number) => moneyText(n, currency);
 	return {
 		id: row.id,
@@ -462,7 +682,8 @@ function historyRow(row: CheckInRow, today: CalDate, currency: string | null): H
 		balance: money(row.balanceMinor ?? 0),
 		expected: money(row.expectedMinor ?? 0),
 		spending: spendingWords(row.spentMinor ?? 0, currency),
-		duration: durationText(row.durationSeconds ?? 0)
+		duration: durationText(row.durationSeconds ?? 0),
+		carried
 	};
 }
 
@@ -470,7 +691,22 @@ export async function presentHistory(db: Db, ownerId: number, now: Date): Promis
 	const ctx = await checkInContext(db, ownerId, now);
 	// With no balance there can be no check-ins; the settings still say the currency.
 	if (!ctx) return [];
+	const answers = withBefore(await finishedAnswerRows(db, ownerId));
+	const carryRows = await finishedCarryRows(db, ownerId);
+	const money = (n: number) => moneyText(n, ctx.plan.settings.currency);
+	const nameOf = (itemId: number) =>
+		ctx.plan.items.find((i) => i.id === String(itemId))?.name ?? 'A payment';
 	return (await listFinished(db, ownerId)).map((r) =>
-		historyRow(r, ctx.plan.today, ctx.plan.settings.currency)
+		historyRow(r, ctx.plan.settings.currency, [
+			...noted(answers.get(r.id) ?? []).flatMap(({ row: a, before }) => {
+				const note = answerNote(a, before, nameOf(a.itemId), money, 'went on to the next payment');
+				return note ? [note] : [];
+			}),
+			...(carryRows.get(r.id) ?? []).map((c) =>
+				c.amountMinor > 0
+					? `${nameOf(c.itemId)}: paid ${money(c.amountMinor)} of what was unpaid`
+					: `${nameOf(c.itemId)}: what was unpaid was not paid`
+			)
+		])
 	);
 }

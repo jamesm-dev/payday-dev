@@ -29,7 +29,14 @@ import { addDays, calDate, dateParts, lastDayOfMonth, type CalDate } from './dat
 import { ledger } from './carry.ts';
 import { minor, type Minor } from './money.ts';
 import { earlyKey, earlyPayments } from './safeToSpend.ts';
-import { expand, type Item, type Override, type PaidMark, type PaidPart } from './schedule.ts';
+import {
+	expand,
+	type CarryAnswer,
+	type Item,
+	type Override,
+	type PaidMark,
+	type PaidPart
+} from './schedule.ts';
 
 export const LOAN_TYPES = ['credit-card', 'instalment', 'bnpl', 'informal'] as const;
 export type LoanType = (typeof LOAN_TYPES)[number];
@@ -454,6 +461,8 @@ export function earlyLoanPayments(input: {
 	 * not, so the rest can be assumed paid on the due date.
 	 */
 	parts?: readonly PaidPart[];
+	/** Answers that carry an unpaid amount in: a whole mark on the payment it came into pays that too. */
+	carryAnswers?: readonly CarryAnswer[];
 	asOf: CalDate;
 	readAt?: string | null;
 	missed?: ReadonlySet<string>;
@@ -472,6 +481,7 @@ export function earlyLoanPayments(input: {
 		today: input.asOf,
 		paidParts: (input.parts ?? []).filter((p) => p.itemId === input.itemId),
 		paidMarks: input.marks,
+		carryAnswers: (input.carryAnswers ?? []).filter((a) => a.itemId === input.itemId),
 		missed: input.missed
 	});
 	for (const e of earlyPayments(input.items, input.overrides, input.marks, input.missed)) {

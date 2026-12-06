@@ -15,7 +15,7 @@ import {
 import { minor } from './money.ts';
 import type { Item, PaidMark, PaidPart } from './schedule.ts';
 import { mark } from './fixture.early.ts';
-import { part } from './fixture.carry.ts';
+import { answer, part } from './fixture.carry.ts';
 
 const FROM = d('2026-11-14');
 const READ = '2026-11-14T09:00:00Z';
@@ -123,5 +123,34 @@ describe('TSK-08d8cd the plan and the projection use what is left', () => {
 			{ date: d('2026-12-20'), interest: 859, payment: 15000, balance: 71784 }
 		]);
 		expect(projectLoan(loan, plan, FROM, r.payments).kind).toBe('payoff');
+	});
+});
+
+describe('TSK-068ff0 a whole early mark on a loan payment that carries an unpaid amount', () => {
+	// The Oct 20 payment (15000) was answered "not paid" at the update that made the balance (Nov 14,
+	// 09:00Z): 15000 carries into Nov 20, which is then due 15000 + 15000 = 30000. A whole mark made
+	// on Nov 16 pays what is left, 30000, on Nov 16; without the answer it would be 15000.
+	const unpaid = [answer('loan', '2026-10-20', 15000, 0, READ)];
+	const run = (carryAnswers?: typeof unpaid) =>
+		earlyLoanPayments({
+			itemId: 'loan',
+			items: [loanItem],
+			overrides: [],
+			marks: [mark('loan', '2026-11-20', '2026-11-16')],
+			asOf: FROM,
+			readAt: READ,
+			carryAnswers
+		});
+
+	it('pays the 30000 that is due on the day it was marked', () => {
+		expect(run(unpaid).payments).toEqual([
+			{ date: d('2026-11-16'), amount: 30000, key: 'loan|2026-11-20' }
+		]);
+	});
+
+	it('is the payment alone, 15000, when no answer carried', () => {
+		expect(run().payments).toEqual([
+			{ date: d('2026-11-16'), amount: 15000, key: 'loan|2026-11-20' }
+		]);
 	});
 });

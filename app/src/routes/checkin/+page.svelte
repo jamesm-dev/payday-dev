@@ -231,7 +231,10 @@
 			{@render moves(true)}
 		{:else if view.step === 'payments'}
 			<PageHeader title="Did you make your payments?" />
-			{#if view.lines.length === 0 && view.early.length === 0}
+			{#if problems.changed}
+				<Notice tone="caution" testid="changed-note"><p>{problems.changed}</p></Notice>
+			{/if}
+			{#if view.lines.length === 0 && view.early.length === 0 && view.parts.length === 0}
 				<p>No payments were due since {view.since}. No old payments are waiting.</p>
 			{:else if view.lines.length === 0}
 				<p>
@@ -240,8 +243,8 @@
 				</p>
 			{:else}
 				<p>
-					These payments were due since {view.since}. Say if each one is paid. Payday keeps money
-					for a payment that is not paid. It asks you again next time.
+					These payments were due since {view.since}. Say if each one is paid, not paid, or paid in
+					part. Payday keeps money for what is not paid, and shows it again with the next payment.
 				</p>
 			{/if}
 			<form method="POST" action="?/payments">
@@ -270,17 +273,34 @@
 						</label>
 					</fieldset>
 				{/each}
+				{#each view.parts as line (line.key)}
+					<p class="part-paid" data-testid="payment-part">
+						<span class="what">{line.name}</span>
+						<span class="when">{line.date}</span>
+						<span class="tag" data-testid="paid-part-early"
+							>Paid {line.amount} early on {line.paidOn}</span
+						>
+					</p>
+				{/each}
 				{#each view.lines as line (line.key)}
 					{@const name = `status:${line.key}`}
+					{@const partName = `part:${line.key}`}
 					{@const chosen = values[line.key] ?? line.chosen}
-					<fieldset class="choices payment" data-testid="payment">
+					<fieldset
+						class="choices payment"
+						data-testid="payment"
+						data-held={line.held ? '' : undefined}
+					>
 						<legend>
 							<span class="who">
 								<span class="what">{line.name}</span>
 								<span class="when"
-									>{line.date}{#if line.carried}
+									>{line.date}{#if line.carried || line.held}
 										<span class="tag">Not paid before</span>{/if}</span
 								>
+								{#if line.detail}
+									<span class="when" data-testid="payment-detail">{line.detail}</span>
+								{/if}
 							</span>
 							<span class="how-much">{line.amount}</span>
 						</legend>
@@ -292,7 +312,31 @@
 							<input type="radio" {name} value="missed" checked={chosen === 'missed'} />
 							<span>No, not paid</span>
 						</label>
+						<label class="choice">
+							<input type="radio" {name} value="part" checked={chosen === 'part'} />
+							<span>Paid part</span>
+						</label>
+						<!-- Shown only while "Paid part" is ticked (CSS, so it needs no script). -->
+						<div class="field part-amount">
+							<label for={`part-${line.key}`}>How much did you pay?</label>
+							<input
+								id={`part-${line.key}`}
+								name={partName}
+								inputmode="decimal"
+								autocomplete="off"
+								value={values[partName] ?? line.part}
+								aria-describedby={`part-${line.key}-hint`}
+								aria-invalid={problems[partName] ? 'true' : undefined}
+							/>
+							<small class="hint" id={`part-${line.key}-hint`}>
+								Less than {line.amount}.
+								{line.goesOn
+									? 'The rest stays unpaid and goes on to the next payment.'
+									: 'The rest stays owed until you say it was paid in a payday update.'}
+							</small>
+						</div>
 						{#if problems[name]}<p class="problem">{problems[name]}</p>{/if}
+						{#if problems[partName]}<p class="problem">{problems[partName]}</p>{/if}
 					</fieldset>
 				{/each}
 				{@render continueButton()}
@@ -367,7 +411,10 @@
 			</p>
 			{#if view.missed.length > 0}
 				<Notice tone="caution" title="Not paid yet" level={3} testid="missed-note">
-					<p>Payday keeps money for these until you say they are paid in a payday update.</p>
+					<p>
+						Payday keeps money for these until you say they are paid in a payday update. What is
+						unpaid shows again with the next payment.
+					</p>
 					{#snippet detail()}
 						<ul class="lines">
 							{#each view.missed as line, i (i)}
@@ -551,6 +598,33 @@
 
 	.confirm p {
 		margin: 0 0 var(--space-3);
+	}
+
+	.part-paid {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1) var(--space-3);
+		align-items: baseline;
+		margin: var(--space-4) 0;
+	}
+
+	.part-paid .what {
+		font-weight: 600;
+	}
+
+	.part-paid .when {
+		color: var(--color-text-muted);
+		font-size: var(--text-sm);
+	}
+
+	/* The amount of a part answer shows only while "Paid part" is ticked: no script needed. */
+	.payment .part-amount {
+		display: none;
+		margin-top: var(--space-3);
+	}
+
+	.payment:has(input[value='part']:checked) .part-amount {
+		display: block;
 	}
 
 	.moves {

@@ -432,6 +432,35 @@ export const paymentConfirmation = payday.table(
 );
 
 /**
+ * What a payday update paid toward an unpaid amount held on its own line (ADR-0034): one row per held
+ * line settled in a check-in, `source_date` the original date of the payment the carry came out of.
+ * 0 is "not paid". It never rewrites the answer it settles: the engine adds up the rows of finished
+ * check-ins as that answer's `paidLater`. Rows go with their check-in or owner.
+ */
+export const carryPayment = payday.table(
+	'carry_payment',
+	{
+		id: id(),
+		ownerId: integer('owner_id')
+			.notNull()
+			.references(() => owner.id, { onDelete: 'cascade' }),
+		checkInId: integer('check_in_id')
+			.notNull()
+			.references(() => checkIn.id, { onDelete: 'cascade' }),
+		itemId: integer('item_id').notNull(),
+		sourceDate: day('source_date').notNull(),
+		amountMinor: money('amount_minor').notNull()
+	},
+	(t) => [
+		// The owner's cascade has to find its rows without a scan.
+		index('carry_payment_owner').on(t.ownerId),
+		uniqueIndex('carry_payment_line').on(t.checkInId, t.itemId, t.sourceDate),
+		index('carry_payment_source').on(t.itemId, t.sourceDate),
+		check('carry_payment_amount_not_negative', sql`${t.amountMinor} >= 0`)
+	]
+);
+
+/**
  * Something the owner owes: one table for all four kinds (credit card, instalment loan, buy-now-
  * pay-later plan, informal loan). Only the projection differs by type (`#lib/domain/loans.ts`).
  * Its payments are its schedule item, so the safe-to-spend number counts each payment once.

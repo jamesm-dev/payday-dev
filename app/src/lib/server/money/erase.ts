@@ -25,6 +25,7 @@ import {
 	owner,
 	paidMark,
 	paidPart,
+	carryPayment,
 	paymentConfirmation,
 	scheduleItem
 } from '#lib/server/db/schema.ts';
@@ -90,6 +91,9 @@ export async function eraseBudgetIn(tx: Tx, ownerId: number, sessionId?: string)
 	await tx
 		.delete(loanBalance)
 		.where(or(inArray(loanBalance.loanId, loans), inArray(loanBalance.checkInId, checkIns)));
+	await tx
+		.delete(carryPayment)
+		.where(or(inArray(carryPayment.checkInId, checkIns), inArray(carryPayment.itemId, items)));
 	await tx
 		.delete(paymentConfirmation)
 		.where(

@@ -14,16 +14,18 @@ import {
 	paymentsSince,
 	spentSince,
 	type Base,
-	type PaidEarlyLine
+	type HeldCarry,
+	type PaidEarlyLine,
+	type PartLine
 } from '#lib/domain/checkin.ts';
-import { parseCalDate } from '#lib/domain/dates.ts';
+import { parseCalDate, type CalDate } from '#lib/domain/dates.ts';
 import { cardPurchases } from '#lib/domain/loans.ts';
 import { add, minor, sum, type Minor } from '#lib/domain/money.ts';
-import type { Item, Occurrence, PaidMark } from '#lib/domain/schedule.ts';
+import type { CarryAnswer, Item, Occurrence, PaidMark, PaidPart } from '#lib/domain/schedule.ts';
 import { lockOwner } from '#lib/server/db/lock.ts';
 import type { Db } from '#lib/server/db/open.ts';
-import { checkIn, loanBalance, paymentConfirmation } from '#lib/server/db/schema.ts';
-import { occurrenceKey, type PayAnswer, type PaymentStatus } from './checkinForm.ts';
+import { carryPayment, checkIn, loanBalance, paymentConfirmation } from '#lib/server/db/schema.ts';
+import { carryLineKey, occurrenceKey, type PayAnswer, type PaymentChoice } from './checkinForm.ts';
 import {
 	applyCheckInBalances,
 	discardCheckInBalances,
@@ -35,6 +37,8 @@ import { countingExpenses } from './expenses.ts';
 import {
 	ensureAccount,
 	latestFinishedAnswers,
+	listCarryAnswers,
+	listPaidParts,
 	loadPlan,
 	setBalance,
 	standingPaidMarks,
@@ -58,9 +62,20 @@ export type CheckInRow = typeof checkIn.$inferSelect;
 
 export type PaymentLine = {
 	key: string;
+	/** For an asked payment, `amount` is what is left to pay: parts and the carry in counted. */
 	occurrence: Occurrence;
 	/** True for a payment marked missed at an earlier check-in and still not confirmed paid. */
 	carried: boolean;
+	/** Set when parts or a carry touch the payment: its own amount, what parts paid, what came in. */
+	full?: Minor;
+	paidSoFar?: Minor;
+	carriedIn?: Minor;
+	carriedFrom?: CalDate;
+	/**
+	 * An unpaid amount asked on its own line (`key` is `carryLineKey`). Its answer re-answers the
+	 * payment in `held.source`; `occurrence` stands for that payment with `amount` the unpaid amount.
+	 */
+	held?: HeldCarry;
 };
 
 const nowIso = (now: Date) => now.toISOString();
@@ -150,6 +165,9 @@ export type Context = {
 	marks: PaidMark[];
 	/** When the balance `base` came from was read (ISO), for a mark made the same day. */
 	readAt: string | null;
+	/** Parts paid early and the answers that carry an unpaid amount (ADR-0034). */
+	parts: PaidPart[];
+	carryAnswers: CarryAnswer[];
 };
 
 /** The plan, the balance to start from and the missed payments still owed. Null with no balance yet. */
@@ -161,7 +179,9 @@ export async function checkInContext(db: Db, ownerId: number, now: Date): Promis
 		base: { amount: plan.balance.amount, asOf: plan.balance.asOf },
 		outstanding: await listOutstanding(db, ownerId, plan.items),
 		marks: await standingPaidMarks(db, ownerId, plan.items, plan.settings.timeZone),
-		readAt: (await ensureAccount(db, ownerId)).balanceSavedAt
+		readAt: (await ensureAccount(db, ownerId)).balanceSavedAt,
+		parts: await listPaidParts(db, ownerId, plan.items, plan.settings.timeZone),
+		carryAnswers: await listCarryAnswers(db, ownerId, plan.items)
 	};
 }
 
@@ -190,13 +210,20 @@ export function paymentsOf(
 		marks: ctx.marks,
 		sinceReadAt: ctx.readAt,
 		todayReadAt,
-		missed
+		missed,
+		paidParts: ctx.parts,
+		carryAnswers: ctx.carryAnswers
 	});
 }
 
-/** Every payment step 4 asks about: those due since the balance, then those still owed. */
+/**
+ * Every payment step 4 asks about: those due since the balance, those still owed from before this
+ * phase, and each unpaid amount that stands on its own (a line of its own, answered by re-answering
+ * the payment it came from). An unpaid amount whose source payment is itself asked in this update is
+ * not asked twice: that payment's own answer settles it.
+ */
 export function paymentLines(ctx: Context, missed?: ReadonlySet<string>): PaymentLine[] {
-	const due = paymentsOf(ctx, missed).asked;
+	const result = paymentsOf(ctx, missed);
 	const seen = new Set<string>();
 	const lines: PaymentLine[] = [];
 	for (const o of ctx.outstanding) {
@@ -204,9 +231,39 @@ export function paymentLines(ctx: Context, missed?: ReadonlySet<string>): Paymen
 		seen.add(key);
 		lines.push({ key, occurrence: o, carried: true });
 	}
-	for (const o of due) {
+	for (const { full, paidSoFar, carriedIn, carriedFrom, ...o } of result.asked) {
 		const key = occurrenceKey(o.itemId, o.originalDate);
-		if (!seen.has(key)) lines.push({ key, occurrence: o, carried: false });
+		if (seen.has(key)) continue;
+		seen.add(key);
+		lines.push({
+			key,
+			occurrence: o,
+			carried: false,
+			...(full !== undefined ? { full } : {}),
+			...(paidSoFar !== undefined ? { paidSoFar } : {}),
+			...(carriedIn !== undefined ? { carriedIn } : {}),
+			...(carriedFrom !== undefined ? { carriedFrom } : {})
+		});
+	}
+	const held = new Set<string>();
+	for (const h of result.carries) {
+		const key = carryLineKey(h.source);
+		// Asked again in this update, the payment's own answer settles what it carried: not asked twice.
+		if (held.has(key) || seen.has(occurrenceKey(h.source.itemId, h.source.originalDate))) continue;
+		held.add(key);
+		lines.push({
+			key,
+			carried: false,
+			held: h,
+			occurrence: {
+				itemId: h.itemId,
+				kind: h.kind,
+				name: h.name,
+				date: h.source.originalDate,
+				amount: h.amount,
+				originalDate: h.source.originalDate
+			}
+		});
 	}
 	return lines.sort(
 		(a, b) =>
@@ -230,15 +287,30 @@ export function earlyLines(ctx: Context, missed?: ReadonlySet<string>): EarlyLin
 		}));
 }
 
+/** The parts of this update paid early: already counted, needing no answer. */
+export function partLines(
+	ctx: Context,
+	missed?: ReadonlySet<string>
+): { key: string; line: PartLine }[] {
+	return paymentsOf(ctx, missed)
+		.parts.filter((l) => l.inWindow)
+		.map((line) => ({
+			key: occurrenceKey(line.occurrence.itemId, line.occurrence.originalDate),
+			line
+		}));
+}
+
 const payLanded = (row: CheckInRow): Minor => minor(row.payLanded ? (row.payAmountMinor ?? 0) : 0);
 
-/** The answers saved for this check-in's payments, by occurrence key. */
-export async function savedAnswers(
+export type SavedRow = typeof paymentConfirmation.$inferSelect;
+
+/** The rows saved for this check-in's payments, by `itemId|originalDate`. */
+export async function savedRows(
 	db: Db,
 	ownerId: number,
 	checkInId: number
-): Promise<Map<string, PaymentStatus>> {
-	const out = new Map<string, PaymentStatus>();
+): Promise<Map<string, SavedRow>> {
+	const out = new Map<string, SavedRow>();
 	const saved = await db
 		.select({ pc: paymentConfirmation })
 		.from(paymentConfirmation)
@@ -246,10 +318,131 @@ export async function savedAnswers(
 		.where(and(eq(paymentConfirmation.checkInId, checkInId), eq(checkIn.ownerId, ownerId)));
 	for (const { pc } of saved) {
 		if (pc.status === 'paid' || pc.status === 'missed') {
-			out.set(occurrenceKey(String(pc.itemId), pc.originalDate), pc.status);
+			out.set(occurrenceKey(String(pc.itemId), pc.originalDate), pc);
 		}
 	}
 	return out;
+}
+
+/** What each finished check-in paid on unpaid lines, by check-in id: for the history. */
+export async function finishedCarryRows(
+	db: Db,
+	ownerId: number
+): Promise<Map<number, { itemId: number; sourceDate: string; amountMinor: number }[]>> {
+	const out = new Map<number, { itemId: number; sourceDate: string; amountMinor: number }[]>();
+	const rows = await db
+		.select({ pay: carryPayment })
+		.from(carryPayment)
+		.innerJoin(checkIn, eq(checkIn.id, carryPayment.checkInId))
+		.where(and(eq(checkIn.ownerId, ownerId), isNotNull(checkIn.finishedAt)))
+		.orderBy(carryPayment.id);
+	for (const { pay } of rows) {
+		const list = out.get(pay.checkInId);
+		if (list) list.push(pay);
+		else out.set(pay.checkInId, [pay]);
+	}
+	return out;
+}
+
+/** The answers of every finished check-in, by check-in id: for the history of what went on. */
+export async function finishedAnswerRows(
+	db: Db,
+	ownerId: number
+): Promise<Map<number, SavedRow[]>> {
+	const out = new Map<number, SavedRow[]>();
+	const rows = await db
+		.select({ pc: paymentConfirmation })
+		.from(paymentConfirmation)
+		.innerJoin(checkIn, eq(checkIn.id, paymentConfirmation.checkInId))
+		.where(and(eq(checkIn.ownerId, ownerId), isNotNull(checkIn.finishedAt)))
+		.orderBy(paymentConfirmation.id);
+	for (const { pc } of rows) {
+		const list = out.get(pc.checkInId);
+		if (list) list.push(pc);
+		else out.set(pc.checkInId, [pc]);
+	}
+	return out;
+}
+
+/** What a saved row says about an ordinary line: paid, a part (stored as `missed` with an amount), or not paid. */
+const choiceOfRow = (row: SavedRow): PaymentChoice =>
+	row.status === 'paid'
+		? 'paid'
+		: row.paidMinor !== null
+			? { part: minor(row.paidMinor) }
+			: 'missed';
+
+/**
+ * The answers saved for this check-in's payments, by occurrence key. A part answer is `{ part }`; for
+ * a line that stands on its own, `{ part }` is the total paid on the payment it came from. See
+ * `savedChoices` for the answers as the lines of the step read them.
+ */
+export async function savedAnswers(
+	db: Db,
+	ownerId: number,
+	checkInId: number
+): Promise<Map<string, PaymentChoice>> {
+	return new Map(
+		[...(await savedRows(db, ownerId, checkInId))].map(([key, row]) => [key, choiceOfRow(row)])
+	);
+}
+
+/** What this check-in paid on each unpaid line, by `itemId|sourceDate` of the payment it came out of. */
+export async function savedCarryPayments(
+	db: Db,
+	ownerId: number,
+	checkInId: number
+): Promise<Map<string, number>> {
+	const rows = await db
+		.select({ pay: carryPayment })
+		.from(carryPayment)
+		.innerJoin(checkIn, eq(checkIn.id, carryPayment.checkInId))
+		.where(and(eq(carryPayment.checkInId, checkInId), eq(checkIn.ownerId, ownerId)));
+	return new Map(
+		rows.map(({ pay }) => [occurrenceKey(String(pay.itemId), pay.sourceDate), pay.amountMinor])
+	);
+}
+
+/**
+ * What the saved answers say about one line. An unpaid line reads its own `carry_payment` row: 0 is
+ * "not paid", its whole amount "paid", anything else a part (a row for more than is held now reads
+ * as a part that no longer fits, which the finish treats as changed).
+ */
+function choiceFor(
+	line: PaymentLine,
+	rows: ReadonlyMap<string, SavedRow>,
+	carryPaid: ReadonlyMap<string, number>
+): PaymentChoice | undefined {
+	if (!line.held) {
+		const row = rows.get(line.key);
+		return row ? choiceOfRow(row) : undefined;
+	}
+	const paid = carryPaid.get(occurrenceKey(line.held.source.itemId, line.held.source.originalDate));
+	if (paid === undefined) return undefined;
+	if (paid === 0) return 'missed';
+	return paid === line.held.amount ? 'paid' : { part: minor(paid) };
+}
+
+/** The lines of a check-in's payments step as its saved answers shape them. */
+export async function savedLines(
+	db: Db,
+	ownerId: number,
+	ctx: Context,
+	checkInId: number
+): Promise<{ lines: PaymentLine[]; choices: Map<string, PaymentChoice> }> {
+	const rows = await savedRows(db, ownerId, checkInId);
+	const carryPaid = await savedCarryPayments(db, ownerId, checkInId);
+	// "Did not go out" on a payment paid early outranks the mark: it becomes a line to answer.
+	const missed = new Set(
+		[...rows].filter(([, r]) => r.status === 'missed' && r.paidMinor === null).map(([k]) => k)
+	);
+	const lines = paymentLines(ctx, missed);
+	const choices = new Map<string, PaymentChoice>();
+	for (const line of lines) {
+		const choice = choiceFor(line, rows, carryPaid);
+		if (choice !== undefined) choices.set(line.key, choice);
+	}
+	return { lines, choices };
 }
 
 // ---- Writing: one function per step ----
@@ -378,17 +571,90 @@ export async function acknowledgeSpending(db: Db, ownerId: number, id: number): 
 	await inStep(db, ownerId, id, ['spending'], (tx) => setStep(tx, id, 'spending', 'payments'));
 }
 
+/** What the owner must be told when the payments changed under the answers they gave. */
+export const ANSWERS_CHANGED = 'Something changed since you answered. Check the payments again.';
+
+type CarryRow = { itemId: number; sourceDate: CalDate; amountMinor: Minor };
+
+type AnswerRow = {
+	itemId: number;
+	originalDate: CalDate;
+	dueDate: string;
+	amountMinor: Minor;
+	status: 'paid' | 'missed';
+	paidMinor: Minor | null;
+};
+
+/** How much of a line went out now: all that was asked, the part, or nothing. */
+const paidNowOf = (line: PaymentLine, choice: PaymentChoice): Minor =>
+	minor(choice === 'paid' ? line.occurrence.amount : choice === 'missed' ? 0 : choice.part);
+
+/** Whether a part is a whole amount above zero and below what is asked on the line. */
+const partFits = (line: PaymentLine, choice: PaymentChoice): boolean =>
+	typeof choice !== 'object' ||
+	(Number.isSafeInteger(choice.part) && choice.part > 0 && choice.part < line.occurrence.amount);
+
+/**
+ * The rows an update's answers become, and the balance they leave expected. Amounts come from the
+ * lines the server works out, never from the form. An ordinary line stores what it asked (`left`) and
+ * every such row carries (ADR-0034). An unpaid line on its own stores one `carry_payment` row for what
+ * was paid on it now (0 for "not paid"); it never touches the answer it settles.
+ */
+function settle(
+	ctx: Context,
+	row: CheckInRow,
+	lines: readonly PaymentLine[],
+	choices: ReadonlyMap<string, PaymentChoice>
+): { rows: AnswerRow[]; carryRows: CarryRow[]; expected: Minor } {
+	const rows: AnswerRow[] = [];
+	const carryRows: CarryRow[] = [];
+	const paid: { amount: Minor }[] = [];
+	for (const line of lines) {
+		const choice = choices.get(line.key)!;
+		const o = line.occurrence;
+		const now = paidNowOf(line, choice);
+		paid.push({ amount: now });
+		if (line.held) {
+			carryRows.push({
+				itemId: Number(line.held.source.itemId),
+				sourceDate: line.held.source.originalDate,
+				amountMinor: now
+			});
+			continue;
+		}
+		rows.push({
+			itemId: Number(o.itemId),
+			originalDate: o.originalDate,
+			dueDate: o.date,
+			amountMinor: o.amount,
+			status: choice === 'paid' ? 'paid' : 'missed',
+			paidMinor: typeof choice === 'object' ? choice.part : null
+		});
+	}
+	const missed = new Set([...choices].filter(([, v]) => v === 'missed').map(([k]) => k));
+	// Payments paid early need no answer; they come off the balance too (never twice): whole marks
+	// and parts, as the engine says.
+	const { subtracted } = paymentsOf(ctx, missed, row.balanceReadAt);
+	const expected = expectedBalance({
+		base: ctx.base,
+		payLanded: payLanded(row),
+		paid: [...paid, ...subtracted]
+	});
+	return { rows, carryRows, expected };
+}
+
 /**
  * Saves which payments went out, then settles the expected balance and the spending on those
  * answers. A payment confirmed paid leaves the account; one marked missed has not, and stays
- * reserved until a later check-in confirms it.
+ * reserved until a later check-in confirms it. A part leaves the account in part, and what is
+ * unpaid goes on to the item's next payment.
  */
 export async function savePayments(
 	db: Db,
 	ownerId: number,
 	id: number,
 	now: Date,
-	answers: ReadonlyMap<string, PaymentStatus>
+	answers: ReadonlyMap<string, PaymentChoice>
 ): Promise<void> {
 	await inStep(db, ownerId, id, ['payments'], async (tx, row) => {
 		const ctx = await checkInContext(tx, ownerId, now);
@@ -396,29 +662,23 @@ export async function savePayments(
 		// "Did not go out" on a payment paid early outranks the mark: it becomes a line to answer.
 		const missed = new Set([...answers].filter(([, v]) => v === 'missed').map(([k]) => k));
 		const lines = paymentLines(ctx, missed);
+		const choices = new Map<string, PaymentChoice>();
 		for (const line of lines) {
-			if (!answers.has(line.key)) throw new CheckInError('Every payment needs an answer.');
+			const choice = answers.get(line.key);
+			if (choice === undefined) throw new CheckInError('Every payment needs an answer.');
+			// A part is checked again against what is left now, not what the form was shown.
+			if (!partFits(line, choice)) throw new CheckInError(ANSWERS_CHANGED);
+			choices.set(line.key, choice);
 		}
-		const paid = lines.filter((l) => answers.get(l.key) === 'paid').map((l) => l.occurrence);
-		// Payments paid early need no answer; they come off the balance too (never twice).
-		const { subtracted } = paymentsOf(ctx, missed, row.balanceReadAt);
-		const expected = expectedBalance({
-			base: ctx.base,
-			payLanded: payLanded(row),
-			paid: [...paid, ...subtracted]
-		});
+		const settled = settle(ctx, row, lines, choices);
 
 		await tx.delete(paymentConfirmation).where(eq(paymentConfirmation.checkInId, id));
-		for (const line of lines) {
-			const o = line.occurrence;
-			await tx.insert(paymentConfirmation).values({
-				checkInId: id,
-				itemId: Number(o.itemId),
-				originalDate: o.originalDate,
-				dueDate: o.date,
-				amountMinor: o.amount,
-				status: answers.get(line.key)!
-			});
+		await tx.delete(carryPayment).where(eq(carryPayment.checkInId, id));
+		for (const r of settled.rows) {
+			await tx.insert(paymentConfirmation).values({ checkInId: id, ...r, carries: true });
+		}
+		for (const r of settled.carryRows) {
+			await tx.insert(carryPayment).values({ ownerId, checkInId: id, ...r });
 		}
 		// Loans come next, when there are any to confirm; their balances are saved with that step.
 		await setStep(
@@ -427,9 +687,52 @@ export async function savePayments(
 			'payments',
 			(await listLoans(tx, ownerId)).length > 0 ? 'loans' : 'finish',
 			{
-				expectedMinor: expected,
-				spentMinor: spentSince(expected, minor(row.balanceMinor ?? 0))
+				expectedMinor: settled.expected,
+				spentMinor: spentSince(settled.expected, minor(row.balanceMinor ?? 0))
 			}
+		);
+	});
+}
+
+/**
+ * Whether the payments differ from what the saved answers were worked out on: a part added on another
+ * phone, a payment moved. The saved rows are rebuilt from the lines as they are now and compared
+ * with what is stored, and the expected balance with the one the answers produced.
+ */
+async function answersChanged(
+	tx: Db,
+	ownerId: number,
+	id: number,
+	ctx: Context,
+	row: CheckInRow
+): Promise<boolean> {
+	const { lines, choices } = await savedLines(tx, ownerId, ctx, id);
+	const saved = await savedRows(tx, ownerId, id);
+	if (choices.size !== lines.length) return true;
+	if (lines.some((l) => !partFits(l, choices.get(l.key)!))) return true;
+	const settled = settle(ctx, row, lines, choices);
+	const savedCarry = await savedCarryPayments(tx, ownerId, id);
+	if (
+		saved.size !== settled.rows.length ||
+		savedCarry.size !== settled.carryRows.length ||
+		settled.expected !== row.expectedMinor
+	) {
+		return true;
+	}
+	if (
+		settled.carryRows.some(
+			(r) => savedCarry.get(occurrenceKey(String(r.itemId), r.sourceDate)) !== r.amountMinor
+		)
+	) {
+		return true;
+	}
+	return settled.rows.some((r) => {
+		const had = saved.get(occurrenceKey(String(r.itemId), r.originalDate));
+		return (
+			!had ||
+			had.amountMinor !== r.amountMinor ||
+			had.status !== r.status ||
+			had.paidMinor !== r.paidMinor
 		);
 	});
 }
@@ -449,12 +752,19 @@ export async function loanLines(
 	ctx: Context,
 	checkInId: number
 ): Promise<LoanExpectation[]> {
+	const { lines, choices } = await savedLines(db, ownerId, ctx, checkInId);
 	return loanExpectations(
 		db,
 		ownerId,
 		ctx.plan,
-		await savedAnswers(db, ownerId, checkInId),
-		ctx.outstanding
+		choices,
+		ctx.outstanding,
+		new Map(
+			lines.map((l) => [
+				l.key,
+				{ itemId: l.occurrence.itemId, amount: l.occurrence.amount, held: l.held !== undefined }
+			])
+		)
 	);
 }
 
@@ -503,7 +813,11 @@ export async function saveLoans(
 	});
 }
 
-/** Saves the check-in, its duration, and the new balance on the account, dated today. */
+/**
+ * Saves the check-in, its duration, and the new balance on the account, dated today. When the
+ * payments changed since they were answered it saves nothing and returns the check-in, unfinished,
+ * back at the payments step (`finishedAt` is null).
+ */
 export async function finishCheckIn(
 	db: Db,
 	ownerId: number,
@@ -514,6 +828,15 @@ export async function finishCheckIn(
 		const ctx = await checkInContext(tx, ownerId, now);
 		if (!ctx || row.balanceMinor === null)
 			throw new CheckInError('This payday update has no balance.');
+		// Under the lock, rebuilt from the payments as they are now: a part added on another phone since
+		// the answers were given means they no longer say what they said, so back to the payments.
+		if (await answersChanged(tx, ownerId, id, ctx, row)) {
+			// Cleared, so nothing stays ticked for an amount that is no longer what is owed.
+			await tx.delete(paymentConfirmation).where(eq(paymentConfirmation.checkInId, id));
+			await tx.delete(carryPayment).where(eq(carryPayment.checkInId, id));
+			await setStep(tx, id, 'finish', 'payments');
+			return (await readCheckIn(tx, ownerId, id))!;
+		}
 		const started = Date.parse(row.startedAt);
 		const seconds = Math.max(0, Math.round((now.getTime() - started) / 1000));
 		// Before the balance is saved: from then on these expenses no longer count (ADR-0012).
@@ -563,6 +886,7 @@ export async function discardCheckIn(db: Db, ownerId: number, id: number): Promi
 		const row = await readCheckIn(tx, ownerId, id);
 		if (!row || row.finishedAt !== null) return;
 		await tx.delete(paymentConfirmation).where(eq(paymentConfirmation.checkInId, id));
+		await tx.delete(carryPayment).where(eq(carryPayment.checkInId, id));
 		await discardCheckInBalances(tx, ownerId, id);
 		await tx.delete(checkIn).where(eq(checkIn.id, id));
 	});

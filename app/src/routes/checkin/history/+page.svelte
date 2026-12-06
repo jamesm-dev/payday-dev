@@ -31,6 +31,9 @@
 						<span class="spent">{row.spending.headline}</span>
 						{#if row.logged}<span class="sub" data-testid="history-logged">{row.logged}.</span>{/if}
 						<span class="sub">Pay {row.pay}. Expected {row.expected}. It took {row.duration}.</span>
+						{#each row.carried as note, i (i)}
+							<span class="sub" data-testid="history-carried">{note}.</span>
+						{/each}
 					</span>
 					<span class="money" title="Balance">{row.balance}</span>
 				</li>

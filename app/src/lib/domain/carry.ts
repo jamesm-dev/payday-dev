@@ -71,6 +71,8 @@ export type LedgerEntry = {
 	markPays: Minor;
 	/** What the payday-update answer says was paid (0 without one). */
 	answerPaid: Minor;
+	/** What later updates paid toward what the answer left unpaid (0 without one). */
+	paidLater: Minor;
 };
 
 /**
@@ -289,7 +291,9 @@ export function ledger(input: LedgerInput): Ledger {
 
 			if (carry > 0 || counted.length > 0 || answer) {
 				const settledBy = answer ? 'answer' : markSettles ? 'mark' : null;
-				const carryOut = answer ? Math.max(0, due - paidParts - answer.paid) : 0;
+				// What later updates paid toward what the answer left unpaid lowers what it carries on.
+				const paidLater = answer?.paidLater ?? 0;
+				const carryOut = answer ? Math.max(0, due - paidParts - answer.paid - paidLater) : 0;
 				out.entries.set(key, {
 					occurrence: ghost ? { ...o, amount: minor(own) } : o,
 					carriedIn: minor(carry),
@@ -306,11 +310,12 @@ export function ledger(input: LedgerInput): Ledger {
 					rests: !vanishedParts && (settledBy === null || carryApart) && carry > 0,
 					carryApart,
 					markPays: minor(carryApart ? Math.max(0, own - paidBefore) : unpaid),
-					answerPaid: answer ? answer.paid : minor(0)
+					answerPaid: answer ? answer.paid : minor(0),
+					paidLater: minor(paidLater)
 				});
 				if (answer) {
 					// The older carry is paid first, so its date stays while any of it is unpaid.
-					const olderLeft = Math.max(0, carry - paidAfter - answer.paid);
+					const olderLeft = Math.max(0, carry - paidAfter - answer.paid - paidLater);
 					from = carryOut > 0 ? (olderLeft > 0 ? from : o.originalDate) : null;
 					// Every answer feeding the carry counts: the latest one decides what a mark could have paid.
 					carryAt =

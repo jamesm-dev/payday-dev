@@ -47,11 +47,11 @@
 		<p class="muted" data-testid="done-logged">{done.logged}.</p>
 	{/if}
 
-	{#if done.owed.length > 0}
+	{#if done.owed.length > 0 || done.carried.length > 0}
 		<Notice tone="caution" title="Still to pay" testid="owed">
 			<p>
-				You did not pay these. Payday keeps money for them. It asks you again in your next payday
-				update.
+				You did not pay these in full. Payday keeps money for them. They show again with the next
+				payment, or in your next payday update.
 			</p>
 			{#snippet detail()}
 				<ul class="lines">
@@ -60,6 +60,9 @@
 							<span class="main">{line.name}<span class="sub">{line.date}</span></span>
 							<span class="money">{line.amount}</span>
 						</li>
+					{/each}
+					{#each done.carried as note, i (i)}
+						<li data-testid="carried"><span class="main">{note}</span></li>
 					{/each}
 				</ul>
 			{/snippet}

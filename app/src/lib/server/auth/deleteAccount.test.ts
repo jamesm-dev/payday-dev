@@ -63,6 +63,10 @@ async function person(id: number) {
 	await db.execute(
 		sql`insert into payday.paid_part (item_id, original_date, amount_minor) select min(id), '2027-01-01', 100 from payday.schedule_item where account_id in (select id from payday.account where owner_id = ${id})`
 	);
+	// What a payday update paid on an unpaid amount held on its own (ADR-0034).
+	await db.execute(
+		sql`insert into payday.carry_payment (owner_id, check_in_id, item_id, source_date, amount_minor) select ${id}, min(c.id), min(s.id), '2027-01-01', 100 from payday.check_in c, payday.schedule_item s where c.owner_id = ${id} and s.account_id in (select id from payday.account where owner_id = ${id})`
+	);
 	await addPasskey(
 		db,
 		id,
@@ -194,6 +198,11 @@ const TABLES: Record<string, { kind: Kind; tied: (i: Ids) => Sql }> = {
 		kind: 'child of an owner-keyed row',
 		tied: (i) =>
 			sql`select count(*) from payday.payment_confirmation where check_in_id in (${inList(i.checkIns)}) or item_id in (${inList(i.items)})`
+	},
+	carry_payment: {
+		kind: 'child of an owner-keyed row',
+		tied: (i) =>
+			sql`select count(*) from payday.carry_payment where check_in_id in (${inList(i.checkIns)}) or item_id in (${inList(i.items)})`
 	},
 	loan_balance: {
 		kind: 'child of an owner-keyed row',
