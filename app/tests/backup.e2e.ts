@@ -109,8 +109,8 @@ test.describe('TSK-F3FBD8 TSK-818581 TSK-2FB11D TSK-B78EFD download a full backu
 		expect(response.headers()['cache-control']).toBe('private, no-store');
 		const text = await response.text();
 		const doc = JSON.parse(text);
-		// Version 3 since Phase 9: it also says whose budget it is.
-		expect(doc).toMatchObject({ format: 'payday-backup', version: 3 });
+		// Version 4 since Phase 14 (TSK-89ee29): it also keeps parts paid early and carried amounts.
+		expect(doc).toMatchObject({ format: 'payday-backup', version: 4 });
 		expect(doc.scheduleItems.length).toBeGreaterThan(0);
 		expect(text).not.toMatch(/password|passkey|recovery|session|endpoint/i);
 
@@ -125,7 +125,7 @@ test.describe('TSK-F3FBD8 TSK-818581 TSK-2FB11D TSK-B78EFD download a full backu
 		await upload(page, 'this is not a backup');
 		await expect(page.getByRole('alert')).toContainText('not a Payday backup');
 		await expect(page.getByRole('alert')).toContainText('nothing was changed');
-		await upload(page, JSON.stringify({ ...doc, version: 4 }));
+		await upload(page, JSON.stringify({ ...doc, version: 5 }));
 		await expect(page.getByRole('alert')).toContainText('newer version');
 		const broken = {
 			...doc,

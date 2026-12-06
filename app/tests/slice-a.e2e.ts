@@ -136,7 +136,18 @@ test.describe('a field and its button', () => {
 		const money = await box(row.locator('.money'));
 		const name = await box(row.locator('.main'));
 		const button = await box(row.getByRole('button'));
-		if (isPhone(page)) {
+		const howMuch = row.getByLabel('How much');
+		if ((await howMuch.count()) > 0) {
+			// TSK-e6eba6: "Paid early" asks how much, so the field and its button take a line of their
+			// own below the bill at every size, side by side, their bottoms level.
+			const field = await box(howMuch);
+			for (const b of [field, button]) {
+				expect(b.y).toBeGreaterThanOrEqual(money.y + money.height - 1);
+				expect(b.y).toBeGreaterThanOrEqual(name.y + name.height - 1);
+			}
+			expect(Math.abs(button.y + button.height - (field.y + field.height))).toBeLessThanOrEqual(2);
+			expect(button.x).toBeGreaterThanOrEqual(field.x + field.width);
+		} else if (isPhone(page)) {
 			expect(button.y).toBeGreaterThanOrEqual(money.y + money.height - 1);
 			expect(button.y).toBeGreaterThanOrEqual(name.y + name.height - 1);
 		} else {

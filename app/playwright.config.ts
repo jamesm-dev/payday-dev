@@ -24,7 +24,7 @@ const ORIGIN = `http://localhost:${PORT}`;
 const only = (name: string) => new RegExp(`(^|[\\/])${name}\\.e2e\\.ts$`);
 
 const READ_ONLY_IGNORE = [
-	/(^|[\\/])(journey|checkin|loans|marks|expenses|spent-vs-logged|backup|password|reset|rhythm)\.e2e\.ts$/,
+	/(^|[\\/])(journey|checkin|loans|marks|expenses|spent-vs-logged|backup|password|reset|rhythm|parts)\.e2e\.ts$/,
 	/people-.*\.e2e\.ts$/,
 	/owner-.*\.e2e\.ts$/
 ];
@@ -382,6 +382,81 @@ export default defineConfig({
 			],
 			use: { ...devices['Desktop Chrome'], locale: 'en-US', extraHTTPHeaders: projectHeaders(72) }
 		},
+		// Phase 14's part payments (ADR-0034), walked at three sizes in ONE new account: the first project
+		// signs the person up and the next two carry on in it, because the site allows 30 sign-ups an hour
+		// and the people-* projects leave room for one. They never touch the shared owner's budget.
+		{
+			name: 'parts-iphone',
+			testMatch: only('parts'),
+			dependencies: [
+				'setup',
+				'journey',
+				'checkin',
+				'loans',
+				'iphone',
+				'android',
+				'laptop',
+				'marks',
+				'expenses-iphone',
+				'expenses-android',
+				'expenses-laptop',
+				'expenses-checkin',
+				'backup',
+				'password',
+				'reset',
+				'rhythm'
+			],
+			use: { ...devices['iPhone 15'], locale: 'en-US', extraHTTPHeaders: projectHeaders(73) }
+		},
+		{
+			name: 'parts-android',
+			testMatch: only('parts'),
+			dependencies: [
+				'setup',
+				'journey',
+				'checkin',
+				'loans',
+				'iphone',
+				'android',
+				'laptop',
+				'marks',
+				'expenses-iphone',
+				'expenses-android',
+				'expenses-laptop',
+				'expenses-checkin',
+				'backup',
+				'password',
+				'reset',
+				'rhythm',
+				'parts-iphone'
+			],
+			use: { ...devices['Pixel 7'], locale: 'en-US', extraHTTPHeaders: projectHeaders(74) }
+		},
+		{
+			name: 'parts-laptop',
+			testMatch: only('parts'),
+			dependencies: [
+				'setup',
+				'journey',
+				'checkin',
+				'loans',
+				'iphone',
+				'android',
+				'laptop',
+				'marks',
+				'expenses-iphone',
+				'expenses-android',
+				'expenses-laptop',
+				'expenses-checkin',
+				'backup',
+				'password',
+				'reset',
+				'rhythm',
+				'parts-iphone',
+				'parts-android'
+			],
+			use: { ...devices['Desktop Chrome'], locale: 'en-US', extraHTTPHeaders: projectHeaders(75) }
+		},
 		// What changes how the shared owner signs in (owner-email.e2e.ts: they add an email, and a blank
 		// one stops working) runs after every other project, rhythm and the people projects included.
 		// Its client address is 66; the test opens its second device as 67.
@@ -406,7 +481,10 @@ export default defineConfig({
 				'reset',
 				'rhythm',
 				'people-phone',
-				'people-laptop'
+				'people-laptop',
+				'parts-iphone',
+				'parts-android',
+				'parts-laptop'
 			],
 			use: { ...devices['Desktop Chrome'], locale: 'en-US', extraHTTPHeaders: projectHeaders(66) }
 		}
