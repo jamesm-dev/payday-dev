@@ -5,7 +5,11 @@
  * and the budget settings (currency, time zone, setup step, reminder time).
  *
  * Never in it: the password, devices (passkeys), recovery codes or sessions. Those are sign-in,
- * not the budget; a restore leaves sign-in exactly as it is.
+ * not the budget; a restore leaves sign-in exactly as it is. Also left out on purpose: the Google
+ * account number (`owner.google_sub`) and `expense_receipt`, the ids phones made so an expense sent
+ * twice is saved once (ADR-0029). Start over leaves the receipts, and so does a restore, so a removed
+ * expense cannot come back from an old copy still in flight. roundTrip.test.ts fails when a table or
+ * column is added to the schema and is neither here nor named there as left out.
  *
  * The format is plain data and does not depend on the database that holds it (it is the way the
  * budget crosses from SQLite to Postgres): integer minor units (ADR-0007), dates as the
