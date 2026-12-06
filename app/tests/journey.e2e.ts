@@ -462,6 +462,7 @@ test.describe.serial('TSK-55D1DC pay, bills and loan payments are added, edited 
 		await page.goto('/schedule');
 		await page.getByRole('link', { name: 'Gym' }).click();
 		await expect(page.getByRole('heading', { name: 'Gym', level: 1 })).toBeVisible();
+		await page.getByRole('button', { name: 'Edit this bill' }).click();
 		await page.getByLabel('How much is each payment?').fill('35.00');
 		await page.getByRole('button', { name: 'Save changes' }).click();
 		const gym = page.getByTestId('list-bill').getByRole('listitem').filter({ hasText: 'Gym' });

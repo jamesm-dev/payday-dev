@@ -41,8 +41,88 @@ test.describe('TSK-55D1DC the schedule is readable at phone and laptop sizes', (
 		await expect(rows).toHaveCount(6);
 		await expect(page.getByRole('button', { name: /^Skip/ })).toHaveCount(6);
 		await expect(page.locator('summary', { hasText: 'Change' })).toHaveCount(6);
-		await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
+		// The edit form waits behind the pencil beside the name.
+		await expect(page.getByRole('button', { name: 'Edit this bill' })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Save changes' })).toBeHidden();
 		await expectNoSidewaysScroll(page);
+	});
+
+	test('TSK-92B79F opening Change leaves Skip and Change where they were, with the fields below', async ({
+		page
+	}) => {
+		await page.goto(`/schedule/${ITEM_ID.rent}`);
+		const first = page.getByTestId('payments').getByRole('listitem').first();
+		const change = first.locator('summary', { hasText: 'Change' });
+		const skip = first.getByRole('button', { name: /^Skip/ });
+		const changeBefore = (await change.boundingBox())!;
+		const skipBefore = (await skip.boundingBox())!;
+		await change.click();
+		const date = first.getByLabel('New date');
+		await expect(date).toBeVisible();
+		const changeAfter = (await change.boundingBox())!;
+		const skipAfter = (await skip.boundingBox())!;
+		for (const [before, after] of [
+			[changeBefore, changeAfter],
+			[skipBefore, skipAfter]
+		]) {
+			expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
+			expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+		}
+		// Skip and Change on one line, the new date under them.
+		expect(Math.abs(changeAfter.y - skipAfter.y)).toBeLessThanOrEqual(1);
+		expect((await date.boundingBox())!.y).toBeGreaterThanOrEqual(
+			changeAfter.y + changeAfter.height - 1
+		);
+		await expectNoSidewaysScroll(page);
+	});
+
+	test('TSK-55D1DC the pencil opens the edit form over the page; back, Close and Escape shut it', async ({
+		page
+	}) => {
+		// Measured where it comes to rest, without the slide in.
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await page.goto(`/schedule/${ITEM_ID.rent}`);
+		const pencil = page.getByRole('button', { name: 'Edit this bill' });
+		const dialog = page.getByRole('dialog', { name: 'Edit this bill' });
+		await expect(dialog).toBeHidden();
+		await pencil.click();
+		await expect(dialog).toBeVisible();
+		await expect(page).toHaveURL(/\?edit=?$/);
+		await expect(dialog.getByLabel('How much is each payment?')).toBeVisible();
+		await expect(dialog.getByRole('button', { name: 'Save changes' })).toBeInViewport();
+
+		const box = (await dialog.boundingBox())!;
+		const view = page.viewportSize()!;
+		if (view.width < 768) {
+			// A phone: a sheet along the bottom edge, the whole width.
+			expect(Math.abs(box.y + box.height - view.height)).toBeLessThanOrEqual(1);
+			expect(box.width).toBeGreaterThanOrEqual(view.width - 1);
+		} else {
+			// A laptop: a card in the middle of the page's own column, beside the sidebar.
+			const column = (await page.locator('main.page').boundingBox())!;
+			expect(Math.abs(box.x + box.width / 2 - (column.x + column.width / 2))).toBeLessThanOrEqual(
+				1
+			);
+			const sidebar = (await page.getByRole('navigation', { name: 'Main' }).boundingBox())!;
+			expect(box.x).toBeGreaterThanOrEqual(sidebar.x + sidebar.width);
+			expect(Math.abs(box.y + box.height / 2 - view.height / 2)).toBeLessThanOrEqual(1);
+			expect(box.width).toBeLessThan(view.width);
+		}
+
+		await page.goBack();
+		await expect(dialog).toBeHidden();
+		await expect(page).toHaveURL(new RegExp(`/schedule/${ITEM_ID.rent}$`));
+
+		await pencil.click();
+		await dialog.getByRole('link', { name: 'Close' }).click();
+		await expect(dialog).toBeHidden();
+		await expect(page).toHaveURL(new RegExp(`/schedule/${ITEM_ID.rent}$`));
+
+		await pencil.click();
+		await expect(dialog).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(dialog).toBeHidden();
+		await expect(pencil).toBeFocused();
 	});
 
 	test('the add form works at this size and has the four repeat choices', async ({ page }) => {
@@ -79,6 +159,7 @@ test.describe('TSK-55D1DC the schedule is readable at phone and laptop sizes', (
 		page
 	}) => {
 		await page.goto(`/schedule/${ITEM_ID.pay}`);
+		await page.getByRole('button', { name: 'Edit this pay' }).click();
 		const rhythm = page.getByTestId('main-rhythm');
 		await expect(rhythm).toContainText('Every 2 weeks.');
 		await expect(
@@ -125,5 +206,25 @@ test.describe('TSK-55D1DC the schedule is readable at phone and laptop sizes', (
 		expect((await request.get('/schedule/99999')).status()).toBe(404);
 		expect((await request.get('/schedule/new/gift')).status()).toBe(404);
 		expect((await request.get('/schedule/abc')).status()).toBe(404);
+	});
+});
+
+test.describe('TSK-55D1DC the edit form without JavaScript', () => {
+	test.use({ javaScriptEnabled: false });
+
+	test('the pencil is a link to the page with the form open, and Close a link back', async ({
+		page
+	}) => {
+		await page.goto(`/schedule/${ITEM_ID.rent}`);
+		await expect(page.getByRole('dialog')).toBeHidden();
+		await page.getByRole('button', { name: 'Edit this bill' }).click();
+		await expect(page).toHaveURL(/\?edit=?$/);
+		const dialog = page.getByRole('dialog', { name: 'Edit this bill' });
+		await expect(dialog).toBeVisible();
+		await expect(dialog.getByLabel('How much is each payment?')).toBeVisible();
+		await expect(dialog.getByRole('button', { name: 'Save changes' })).toBeVisible();
+		await dialog.getByRole('link', { name: 'Close' }).click();
+		await expect(page).toHaveURL(new RegExp(`/schedule/${ITEM_ID.rent}$`));
+		await expect(page.getByRole('dialog')).toBeHidden();
 	});
 });

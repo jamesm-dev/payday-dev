@@ -1,0 +1,211 @@
+/*
+ * The box over the page (#lib/ui/Modal.svelte) and the "Paid early" box in it
+ * (#lib/ui/PayEarlyBox.svelte). Here, not in the components, because the home screen loads those
+ * components only when needed (its 60 KB budget): the server draws a box it was asked for without
+ * a script (`?pay=`), but sends only the stylesheets of what the page imports itself. The home page
+ * imports this file, so the box is styled with or without JavaScript.
+ *
+ * A form over the page: centred on a laptop, a sheet that slides up from the bottom on a phone.
+ */
+
+/* A phone: a sheet along the bottom edge, as tall as it needs and never taller than the screen. */
+.modal {
+	position: fixed;
+	inset: auto 0 0;
+	/* Above the tab bar when the server shows it, without a script to make it modal. */
+	z-index: 30;
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 100%;
+	height: auto;
+	max-height: calc(100dvh - var(--space-8));
+	margin: 0;
+	padding: 0;
+	border: 1px solid var(--color-border);
+	border-bottom: 0;
+	border-radius: var(--radius-4) var(--radius-4) 0 0;
+	background: var(--color-surface);
+	color: var(--color-text);
+	/* Here, not only while open: it keeps its layout while it animates out. */
+	flex-direction: column;
+}
+
+.modal[open] {
+	display: flex;
+}
+
+.modal::backdrop {
+	background: color-mix(in srgb, var(--color-bg) 70%, transparent);
+}
+
+/* Shown by the server, without a script: no backdrop of its own, so it draws one. */
+.modal[open]:not(:modal) {
+	box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--color-bg) 70%, transparent);
+}
+
+/*
+ * Shown by the server on a phone, the sheet stays in the page's own layer (the page is one for its
+ * transitions), so the tab bar would cover its bottom, buttons and all: the bar steps aside while it
+ * is open. Shown with a script, it is in the top layer, above everything.
+ */
+@media not all and (min-width: 48rem) {
+	html:has(dialog.modal[open]:not(:modal)) .nav {
+		display: none;
+	}
+}
+
+/* A laptop: a card in the middle of the screen. */
+@media (min-width: 48rem) {
+	.modal {
+		inset: 0;
+		width: min(36rem, calc(100% - var(--space-8)));
+		height: fit-content;
+		max-height: calc(100dvh - var(--space-16));
+		margin: auto;
+		border-bottom: 1px solid var(--color-border);
+		border-radius: var(--radius-4);
+	}
+
+	/*
+	 * Beside the sidebar: the card centres on the page's own column, and only the content is
+	 * dimmed; the sidebar stays as it is. Shown by the server, it goes under the sidebar, so its
+	 * drawn backdrop leaves the sidebar alone too.
+	 */
+	.with-nav .modal {
+		inset: 0 0 0 var(--nav-width);
+		z-index: 5;
+		width: min(36rem, calc(100% - var(--nav-width) - var(--space-8)));
+	}
+
+	.with-nav .modal::backdrop {
+		left: var(--nav-width);
+	}
+}
+
+/*
+ * In and out: on a phone the sheet slides up from the bottom edge and back down; on a laptop the
+ * card rises a little as it fades in, and sinks as it fades out. The backdrop fades with it.
+ * Closing keeps it on screen (display, and its place above the page) until it has gone.
+ */
+@media (prefers-reduced-motion: no-preference) {
+	.modal,
+	.modal::backdrop {
+		transition:
+			transform var(--motion-base) var(--ease-out),
+			opacity var(--motion-base) var(--ease-out),
+			overlay var(--motion-base) allow-discrete,
+			display var(--motion-base) allow-discrete;
+	}
+
+	.modal {
+		transform: translateY(100%);
+	}
+
+	.modal::backdrop {
+		opacity: 0;
+	}
+
+	.modal[open] {
+		transform: none;
+	}
+
+	.modal[open]::backdrop {
+		opacity: 1;
+	}
+
+	@starting-style {
+		.modal[open] {
+			transform: translateY(100%);
+		}
+
+		.modal[open]::backdrop {
+			opacity: 0;
+		}
+	}
+
+	@media (min-width: 48rem) {
+		.modal {
+			opacity: 0;
+			transform: translateY(var(--space-4));
+		}
+
+		.modal[open] {
+			opacity: 1;
+			transform: none;
+		}
+
+		@starting-style {
+			.modal[open] {
+				opacity: 0;
+				transform: translateY(var(--space-4));
+			}
+		}
+	}
+}
+
+/* The page behind holds still while the modal is over it. */
+html:has(dialog.modal:modal) {
+	overflow: hidden;
+}
+
+/* The whole card, so a tap anywhere on it lands inside it, never on the dialog. */
+.modal-panel {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.modal-head {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-3);
+	padding: var(--space-4) var(--space-5) var(--space-3);
+	background: var(--color-surface);
+	border-bottom: 1px solid var(--color-border);
+}
+
+.modal-head h2 {
+	margin: 0;
+	font-size: var(--text-lg);
+	font-weight: 600;
+	line-height: var(--leading-tight);
+	overflow-wrap: break-word;
+}
+
+.modal-body {
+	padding: var(--space-5) var(--space-5) calc(var(--space-5) + env(safe-area-inset-bottom));
+}
+
+/* A form's last row of buttons stays in reach at the bottom while the fields scroll. */
+.modal-body form > .actions:last-child {
+	position: sticky;
+	bottom: 0;
+	margin: var(--space-6) calc(-1 * var(--space-5))
+		calc(-1 * (var(--space-5) + env(safe-area-inset-bottom)));
+	padding: var(--space-4) var(--space-5) calc(var(--space-4) + env(safe-area-inset-bottom));
+	background: var(--color-surface);
+	border-top: 1px solid var(--color-border);
+}
+
+/* "Paid early": each choice with its amount at the right. */
+.pay-early .choice .what {
+	flex: 1 1 auto;
+}
+
+.pay-early .choice .money {
+	font-variant-numeric: tabular-nums;
+}
+
+/* Another amount's field shows only while it is ticked: no script needed. */
+.pay-early .other {
+	margin: var(--space-3) 0 0;
+}
+
+.pay-early:not(:has(input[value='other']:checked)) .other {
+	display: none;
+}
