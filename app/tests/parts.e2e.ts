@@ -15,7 +15,7 @@ import { moneyText } from '../src/lib/format.ts';
 import { checkNewItem } from '../src/lib/server/money/validate.ts';
 import { SIGNED_OUT } from './support/auth.ts';
 import { JOURNEY_TIME_ZONE, todayNow } from './support/household.ts';
-import { newAddress, newEmail, signUp } from './support/people.ts';
+import { newAddress, newEmail, PARTS_PERSON, signUp } from './support/people.ts';
 
 /*
  * Phase 14, TSK-08d8cd (ADR-0034): the owner's own example, 15,000 and 7,500, walked in a browser at
@@ -106,9 +106,13 @@ const numberWith = (today: CalDate) =>
 		today
 	}).amount;
 
-/** Signs up, then guided setup: pay today, a balance, the six bills, no loans. */
+/**
+ * Signs up, then guided setup: pay today, a balance, the six bills, no loans. Returns the email and
+ * the recovery codes, which confirm-box.e2e.ts signs in with once these walks are done.
+ */
 async function newPersonWithBills(page: Page, today: CalDate) {
-	await signUp(page, { email: newEmail(), address: newAddress() });
+	const email = newEmail();
+	const codes = await signUp(page, { email, address: newAddress() });
 	await page.getByRole('link', { name: "I've saved these" }).click();
 	// With a script the link goes on to a "Not now" offer of a device; without one it goes straight on.
 	const notNow = page.getByRole('button', { name: 'Not now' });
@@ -157,6 +161,7 @@ async function newPersonWithBills(page: Page, today: CalDate) {
 	// Without a script this is a plain form post: wait for the home screen, not the last step's number.
 	await expect(page).toHaveURL(/\/$/);
 	await expect(page.getByTestId('safe-to-spend')).toBeVisible();
+	return { email, codes: codes.map((c) => c.trim()) };
 }
 
 /** Opens the update-balance form on the home screen and saves a balance. */
@@ -177,19 +182,22 @@ async function saveBalance(page: Page, amount: string, asOf: CalDate) {
 	await expect(page.getByTestId('based-on')).toBeVisible();
 }
 
-/** One payment's row on the plan's first paycheck (the pay that falls on today). */
+/**
+ * One payment's row on the plan's first paycheck (the pay that falls on today). A row starts with its
+ * check mark, so its text starts with the space after it, then the name.
+ */
 const planRow = (page: Page, name: string): Locator =>
 	page
 		.getByTestId('paycheck')
 		.first()
 		.getByRole('listitem')
-		.filter({ hasText: new RegExp(`^${name}`) });
+		.filter({ hasText: new RegExp(`^\\s*${name}`) });
 
 const homeRow = (page: Page, name: string): Locator =>
 	page
 		.getByTestId('reserved')
 		.getByRole('listitem')
-		.filter({ hasText: new RegExp(`^${name}`) });
+		.filter({ hasText: new RegExp(`^\\s*${name}`) });
 
 const LEFT = `${money(parseMinor(PART))} left of ${money(parseMinor(RENT))}`;
 
@@ -332,10 +340,11 @@ test('TSK-08d8cd part paid early reads 7,500.00 left of 15,000.00, and an unpaid
 	let today: CalDate;
 	if (at === 0) {
 		today = todayNow();
-		await newPersonWithBills(page, today);
+		const person = await newPersonWithBills(page, today);
 		mkdirSync(dirname(ACCOUNT), { recursive: true });
 		await page.context().storageState({ path: ACCOUNT });
 		writeDay(today);
+		writeFileSync(PARTS_PERSON, JSON.stringify(person));
 	} else {
 		expect(existsSync(ACCOUNT), 'parts-iphone left the account to carry on in').toBe(true);
 		today = readDay();

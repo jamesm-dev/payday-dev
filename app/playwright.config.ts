@@ -24,7 +24,7 @@ const ORIGIN = `http://localhost:${PORT}`;
 const only = (name: string) => new RegExp(`(^|[\\/])${name}\\.e2e\\.ts$`);
 
 const READ_ONLY_IGNORE = [
-	/(^|[\\/])(journey|checkin|loans|marks|expenses|spent-vs-logged|backup|password|reset|rhythm|parts)\.e2e\.ts$/,
+	/(^|[\\/])(journey|checkin|loans|marks|expenses|spent-vs-logged|backup|password|reset|rhythm|parts|confirm-box)\.e2e\.ts$/,
 	/people-.*\.e2e\.ts$/,
 	/owner-.*\.e2e\.ts$/
 ];
@@ -457,6 +457,62 @@ export default defineConfig({
 			],
 			use: { ...devices['Desktop Chrome'], locale: 'en-US', extraHTTPHeaders: projectHeaders(75) }
 		},
+		// The "Confirm it is you" and "Change your email" boxes, at iPhone and laptop sizes, signed in
+		// with the parts person's recovery codes once its walks are done: no sign-up of their own (the
+		// site's 30 an hour are spoken for). The laptop runs after the phone, which may change the email.
+		{
+			name: 'confirm-phone',
+			testMatch: only('confirm-box'),
+			dependencies: [
+				'setup',
+				'journey',
+				'checkin',
+				'loans',
+				'iphone',
+				'android',
+				'laptop',
+				'marks',
+				'expenses-iphone',
+				'expenses-android',
+				'expenses-laptop',
+				'expenses-checkin',
+				'backup',
+				'password',
+				'reset',
+				'rhythm',
+				'parts-iphone',
+				'parts-android',
+				'parts-laptop'
+			],
+			use: { ...devices['iPhone 15'], locale: 'en-US', extraHTTPHeaders: projectHeaders(76) }
+		},
+		{
+			name: 'confirm-laptop',
+			testMatch: only('confirm-box'),
+			dependencies: [
+				'setup',
+				'journey',
+				'checkin',
+				'loans',
+				'iphone',
+				'android',
+				'laptop',
+				'marks',
+				'expenses-iphone',
+				'expenses-android',
+				'expenses-laptop',
+				'expenses-checkin',
+				'backup',
+				'password',
+				'reset',
+				'rhythm',
+				'parts-iphone',
+				'parts-android',
+				'parts-laptop',
+				'confirm-phone'
+			],
+			use: { ...devices['Desktop Chrome'], locale: 'en-US', extraHTTPHeaders: projectHeaders(77) }
+		},
 		// What changes how the shared owner signs in (owner-email.e2e.ts: they add an email, and a blank
 		// one stops working) runs after every other project, rhythm and the people projects included.
 		// Its client address is 66; the test opens its second device as 67.
@@ -484,7 +540,9 @@ export default defineConfig({
 				'people-laptop',
 				'parts-iphone',
 				'parts-android',
-				'parts-laptop'
+				'parts-laptop',
+				'confirm-phone',
+				'confirm-laptop'
 			],
 			use: { ...devices['Desktop Chrome'], locale: 'en-US', extraHTTPHeaders: projectHeaders(66) }
 		}

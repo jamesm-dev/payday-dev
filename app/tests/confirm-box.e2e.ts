@@ -1,6 +1,7 @@
-import { expect, test, type Browser, type Page } from './support/test.ts';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { expect, test, type Browser, type Page, type TestInfo } from './support/test.ts';
 import { openPasswordStep, SIGNED_OUT } from './support/auth.ts';
-import { newAddress, newEmail, PEOPLE_PASSWORD, signUp } from './support/people.ts';
+import { newAddress, newEmail, PARTS_PERSON, PEOPLE_PASSWORD } from './support/people.ts';
 
 /*
  * The "Confirm it is you" box and the "Change your email" box (#lib/auth/ConfirmItIsYou.svelte, and
@@ -8,29 +9,39 @@ import { newAddress, newEmail, PEOPLE_PASSWORD, signUp } from './support/people.
  * step-up of the sign-in epics, asked for by the owner on 2026-12-07.
  *
  * A session that has just signed in with a password counts as confirmed for 5 minutes, and a
- * sign-up does too. A sign-in with a recovery code does not, so each test makes a person, then signs
- * them in again with one of their codes: that session has to confirm itself first.
+ * sign-up does too. A sign-in with a recovery code does not, so each test signs a person in with one
+ * of their codes: that session has to confirm itself first.
+ *
+ * The person is the one parts.e2e.ts made, once its walks are done (confirm-phone, then
+ * confirm-laptop, run after parts-laptop): every project shares one server, which allows 30 new
+ * accounts an hour (SIGN_UP_PER_SITE), and the people-* tests need nearly all of them. Each test
+ * takes the next of the ten codes and keeps the email current in PARTS_PERSON, so the tests run in
+ * order, in one worker.
  */
 test.use({ storageState: SIGNED_OUT });
+test.describe.configure({ mode: 'serial' });
 
-/** A person on an unconfirmed session of their own, and a copy of its cookies. */
-async function unconfirmed(browser: Browser, baseURL: string, project: object) {
-	const address = newAddress();
-	const email = newEmail();
-	const headers = { 'x-forwarded-proto': 'http', 'x-forwarded-for': address };
-	const first = await browser.newContext({
-		...project,
-		serviceWorkers: 'block',
-		baseURL,
-		storageState: SIGNED_OUT,
-		extraHTTPHeaders: headers
-	});
-	const signingUp = await first.newPage();
-	const codes = await signUp(signingUp, { email, address });
-	await first.close();
+type Person = { email: string; codes: string[] };
+
+function readPerson(): Person {
+	expect(existsSync(PARTS_PERSON), 'parts-iphone left its person to sign in as').toBe(true);
+	return JSON.parse(readFileSync(PARTS_PERSON, 'utf8')) as Person;
+}
+const writePerson = (who: Person) => writeFileSync(PARTS_PERSON, JSON.stringify(who));
+/** The email changed: the next sign-in uses the new one. */
+const emailChanged = (email: string) => writePerson({ ...readPerson(), email });
+
+/** The person on a new, unconfirmed session of their own, and a copy of its cookies. */
+async function unconfirmed(browser: Browser, baseURL: string, info: TestInfo) {
+	const who = readPerson();
+	const code = who.codes.shift();
+	if (!code) throw new Error('No recovery code left for this person');
+	writePerson(who);
+	const { email } = who;
+	const headers = { 'x-forwarded-proto': 'http', 'x-forwarded-for': newAddress() };
 
 	const context = await browser.newContext({
-		...project,
+		...info.project.use,
 		serviceWorkers: 'block',
 		baseURL,
 		storageState: SIGNED_OUT,
@@ -39,7 +50,7 @@ async function unconfirmed(browser: Browser, baseURL: string, project: object) {
 	const page = await context.newPage();
 	await openPasswordStep(page, email);
 	await page.getByText('Use a recovery code').click();
-	await page.getByLabel('Recovery code').fill(codes[0].trim());
+	await page.getByLabel('Recovery code').fill(code);
 	await page.getByRole('button', { name: 'Sign in with recovery code' }).click();
 	await expect(page).toHaveURL(/\/settings\/security\/password/);
 	return { context, page, email, headers, state: await context.storageState() };
@@ -54,7 +65,7 @@ test.describe('the "Confirm it is you" box opens on the page that needs it', () 
 		browser,
 		baseURL
 	}, info) => {
-		const person = await unconfirmed(browser, baseURL!, info.project.use);
+		const person = await unconfirmed(browser, baseURL!, info);
 		const page = person.page;
 		await page.goto('/settings/account');
 		await page.waitForLoadState('networkidle');
@@ -95,7 +106,7 @@ test.describe('the "Confirm it is you" box opens on the page that needs it', () 
 		browser,
 		baseURL
 	}, info) => {
-		const person = await unconfirmed(browser, baseURL!, info.project.use);
+		const person = await unconfirmed(browser, baseURL!, info);
 		const quiet = await browser.newContext({
 			...info.project.use,
 			javaScriptEnabled: false,
@@ -128,7 +139,7 @@ test.describe('the "Confirm it is you" box opens on the page that needs it', () 
 	});
 
 	test('the address cannot send anyone off the site', async ({ browser, baseURL }, info) => {
-		const person = await unconfirmed(browser, baseURL!, info.project.use);
+		const person = await unconfirmed(browser, baseURL!, info);
 		const page = person.page;
 		await page.goto('/settings/security');
 		await page.waitForLoadState('networkidle');
@@ -148,7 +159,7 @@ test.describe('the "Change your email" box opens from the pencil on the "How you
 		browser,
 		baseURL
 	}, info) => {
-		const person = await unconfirmed(browser, baseURL!, info.project.use);
+		const person = await unconfirmed(browser, baseURL!, info);
 		const page = person.page;
 		await page.goto('/settings/security');
 		await page.waitForLoadState('networkidle');
@@ -181,11 +192,12 @@ test.describe('the "Change your email" box opens from the pencil on the "How you
 		await emailBox(page).getByRole('button', { name: 'Change email' }).click();
 		await expect(emailBox(page)).toBeHidden();
 		await expect(page.getByTestId('owner-email')).toHaveText(fresh);
+		emailChanged(fresh);
 		await person.context.close();
 	});
 
 	test('the same, with JavaScript off, through ?email', async ({ browser, baseURL }, info) => {
-		const person = await unconfirmed(browser, baseURL!, info.project.use);
+		const person = await unconfirmed(browser, baseURL!, info);
 		const quiet = await browser.newContext({
 			...info.project.use,
 			javaScriptEnabled: false,
@@ -216,6 +228,7 @@ test.describe('the "Change your email" box opens from the pencil on the "How you
 		await emailBox(page).getByRole('button', { name: 'Change email' }).click();
 		await expect(emailBox(page)).toBeHidden();
 		await expect(page.getByTestId('owner-email')).toHaveText(fresh);
+		emailChanged(fresh);
 		await quiet.close();
 	});
 });

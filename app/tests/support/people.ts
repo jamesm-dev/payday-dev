@@ -44,6 +44,13 @@ export async function fillSignUp(
 }
 
 /**
+ * The person parts.e2e.ts makes, `{ email, codes }`, left for confirm-box.e2e.ts to sign in with
+ * once the parts walks are done. One account serves both: every project shares one server, which
+ * allows 30 new accounts an hour (SIGN_UP_PER_SITE), and the people-* tests need nearly all of them.
+ */
+export const PARTS_PERSON = 'test-results/parts-person.json';
+
+/**
  * Signs a new person up, from their own address, and waits for the recovery codes. Returns the codes.
  * The person is left on the page that shows them.
  */
