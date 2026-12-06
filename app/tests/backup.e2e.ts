@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './support/test.ts';
-import { OWNER_PASSWORD, SIGNED_OUT } from './support/auth.ts';
+import { OWNER_PASSWORD, SIGNED_OUT, signInWithPassword } from './support/auth.ts';
 
 /*
  * The backup file: downloaded behind the 5-minute confirmation, refused when it is not a Payday
@@ -10,6 +10,17 @@ import { OWNER_PASSWORD, SIGNED_OUT } from './support/auth.ts';
  */
 
 const HEADERS = { 'x-forwarded-proto': 'http', 'x-forwarded-for': '203.0.113.64' };
+
+/*
+ * Each test starts from a session of its own, signed in with a password a moment ago, which counts
+ * as the confirmation for 5 minutes. The shared session from the setup project is as old as the run
+ * by the time this project starts; once the suite grew to reach it about 5 minutes in, that
+ * confirmation ran out partway through the round trip (failing on main by 2026-12-06).
+ */
+test.use({ storageState: SIGNED_OUT });
+test.beforeEach(async ({ page }) => {
+	await signInWithPassword(page);
+});
 const word = (page: Page) => page.getByLabel('Type DELETE to confirm');
 const file = (page: Page) => page.getByLabel(/^Backup file/);
 const replace = (page: Page) =>

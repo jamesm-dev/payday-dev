@@ -8,7 +8,14 @@ import { expect, test } from './support/googleApp.ts';
 import type { BadToken } from './support/fakeGoogle.ts';
 import type { Page } from './support/test.ts';
 import { SIGNED_OUT } from './support/auth.ts';
-import { newAddress, newEmail, PEOPLE_PASSWORD, presentAs, signUp } from './support/people.ts';
+import {
+	finishSignUp,
+	newAddress,
+	newEmail,
+	PEOPLE_PASSWORD,
+	presentAs,
+	signUp
+} from './support/people.ts';
 import { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET } from './support/googleApp.ts';
 
 /*
@@ -55,15 +62,20 @@ async function continueWithGoogle(page: Page, account: { sub: string; email: str
 /** A new person, through Google, from an address of their own. Left on the page that shows the codes. */
 async function newcomer(page: Page, account: { sub: string; email: string }) {
 	await presentAs(page, newAddress());
-	await page.goto('/signin/new');
+	await page.goto('/signin');
 	await continueWithGoogle(page, account);
 	await expect(page.getByRole('heading', { name: CODES_HEADING })).toBeVisible();
 }
 
 /** The least guided setup asks for: pay, a balance, no bills, no loans. */
 async function setUp(page: Page) {
-	await page.getByRole('link', { name: 'Continue' }).click();
-	await expect(page).toHaveURL(/\/setup$/);
+	// Codes from a password sign-up have two more screens (the device offer); a Google newcomer's has a link.
+	if (await page.getByRole('link', { name: "I've saved these" }).isVisible()) {
+		await finishSignUp(page);
+	} else {
+		await page.getByRole('link', { name: 'Continue' }).click();
+		await expect(page).toHaveURL(/\/setup$/);
+	}
 	await page.waitForLoadState('networkidle');
 	await page.getByRole('button', { name: 'Start' }).click();
 	await expect(page.getByRole('heading', { name: 'Your currency and time zone' })).toBeVisible();
@@ -153,7 +165,7 @@ test.describe('TSK-9a4d16 on: the Google server', () => {
 	}) => {
 		const account = { sub: newSub(), email: newEmail() };
 		await presentAs(page, newAddress());
-		await page.goto('/signin/new');
+		await page.goto('/signin');
 		await continueWithGoogle(page, account);
 
 		// Back from Google: the codes, shown once, and nothing from Google in the address bar.
@@ -296,7 +308,7 @@ test.describe('TSK-9a4d16 on: the Google server', () => {
 
 	test('TSK-9a4d16 a callback that is replayed is refused', async ({ page, context }) => {
 		await presentAs(page, newAddress());
-		await page.goto('/signin/new');
+		await page.goto('/signin');
 		await startGoogle(page);
 		const flowCookie = (await context.cookies()).find((c) => /google-flow$/.test(c.name));
 		expect(flowCookie, 'the flow cookie is set while Google has the person').toBeTruthy();
@@ -323,7 +335,7 @@ test.describe('TSK-9a4d16 on: the Google server', () => {
 		googleApp
 	}) => {
 		await presentAs(page, newAddress());
-		await page.goto('/signin/new');
+		await page.goto('/signin');
 		await startGoogle(page);
 
 		// Google holds the person back, so this browser never uses the return address: it is carried

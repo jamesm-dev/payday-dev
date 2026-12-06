@@ -1,6 +1,13 @@
 import { expect, test, type Browser, type Page } from './support/test.ts';
 import { addVirtualAuthenticator, SIGNED_OUT } from './support/auth.ts';
-import { newAddress, newEmail, PEOPLE_PASSWORD, presentAs, signUp } from './support/people.ts';
+import {
+	finishSignUp,
+	newAddress,
+	newEmail,
+	PEOPLE_PASSWORD,
+	presentAs,
+	signUp
+} from './support/people.ts';
 
 /*
  * TSK-3ad574, TSK-2ad8f3, TSK-0a6680: two people, each with a small budget, in one database. Neither
@@ -22,8 +29,7 @@ const ID_AT_END = /\/(\d+)$/;
 
 /** The least guided setup asks for: pay, a balance, no bills, no loans. */
 async function setUp(page: Page) {
-	await page.getByRole('link', { name: 'Continue' }).click();
-	await expect(page).toHaveURL(/\/setup$/);
+	await finishSignUp(page);
 	await page.waitForLoadState('networkidle');
 	await page.getByRole('button', { name: 'Start' }).click();
 	await expect(page.getByRole('heading', { name: 'Your currency and time zone' })).toBeVisible();
@@ -142,7 +148,9 @@ test('TSK-3ad574 TSK-2ad8f3 two people stay apart, a passkey signs one in, and d
 	await a.page.goto('/settings/security');
 	await a.page.waitForLoadState('networkidle');
 	await a.page.getByLabel('Name this device').fill('Alder laptop');
-	await a.page.getByRole('button', { name: 'Unlock with this device' }).click();
+	await a.page
+		.getByRole('button', { name: "Unlock with this device's PIN, fingerprint or face" })
+		.click();
 	await expect(a.page.getByText('Device added.')).toBeVisible();
 	await expect(a.page.getByTestId('passkey')).toHaveCount(1);
 
@@ -176,15 +184,26 @@ test('TSK-3ad574 TSK-2ad8f3 two people stay apart, a passkey signs one in, and d
 	await b.page.goto('/settings/account');
 	await expect(b.page).toHaveURL(/\/signin/);
 
-	// B cannot sign in again with the email and password.
+	// B's device forgot the email with the account (ADR-0030): it asks for the email, not the password.
+	await expect(b.page.getByLabel('Email', { exact: true })).toHaveValue('');
+	await expect(b.page.getByRole('button', { name: 'Change email' })).toHaveCount(0);
+	await expect(b.page.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
+
+	// B cannot sign in again with the email and password: the email has no account any more, so the
+	// next step is a new password, not a sign-in.
 	await presentAs(b.page, newAddress());
 	await b.page.goto('/signin');
 	await b.page.waitForLoadState('networkidle');
-	await b.page.getByLabel('Email').fill(emailB);
-	await b.page.getByLabel('Password', { exact: true }).fill(PEOPLE_PASSWORD);
-	await b.page.getByRole('button', { name: 'Sign in', exact: true }).click();
-	await expect(b.page.getByRole('alert')).toBeVisible();
-	await expect(b.page).toHaveURL(/\/signin/);
+	await b.page.getByLabel('Email', { exact: true }).fill(emailB);
+	await b.page.getByRole('button', { name: 'Continue', exact: true }).click();
+	await expect(b.page.getByLabel('New password', { exact: true })).toBeVisible();
+	await expect(b.page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
+	// And a password posted for it by hand still gets the one refusal, as for any unknown email.
+	const posted = await b.page.request.post('/signin?/password', {
+		form: { email: emailB, password: PEOPLE_PASSWORD },
+		headers: { origin: new URL(b.page.url()).origin }
+	});
+	expect(await posted.text()).toContain('That email or password is not right');
 
 	// A is unaffected: still signed in, the same number, the same items.
 	await a.page.goto('/');

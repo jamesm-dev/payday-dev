@@ -1,7 +1,7 @@
 ---
 title: ADR-0026 Email And Password Sign-Up For Now
 created: 2026-11-16
-updated: 2026-11-16
+updated: 2026-12-06
 tags: [adr, decision]
 status: accepted
 decision: New people sign up with an email and a password, with no email check; Google waits for a domain
@@ -15,6 +15,10 @@ superseded_by:
 > On 2026-11-16 the owner asked for everything to be ready for Google sign-in. Email and password
 > stay the way new people sign up; "Continue with Google" is built in Phase 12 and switched off
 > until the owner sets two Netlify variables. This decision still stands.
+
+> [!note] Amended by [[ADR-0030 Email First Sign-In Says Whether An Account Exists]]
+> On 2026-12-06 the owner asked for the email first. From Phase 13 the email step says whether an
+> email has an account, limited per address; the password step's words below do not change.
 
 ## Context
 

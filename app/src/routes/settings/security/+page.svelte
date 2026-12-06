@@ -4,6 +4,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import RecoveryCodes from '#lib/auth/RecoveryCodes.svelte';
+	import RecoveryCodesDownload from '#lib/auth/RecoveryCodesDownload.svelte';
 	import PageHeader from '#lib/ui/PageHeader.svelte';
 	import { confirmWithPasskey, createPasskey, PasskeyError } from '#lib/auth/passkey-client.ts';
 	import type { PageProps } from './$types';
@@ -324,7 +325,7 @@
 				<input bind:value={nickname} maxlength="40" placeholder="Laptop" autocomplete="off" />
 			</label>
 			<button class="btn" type="button" onclick={addPasskey} disabled={busy}>
-				Unlock with this device
+				Unlock with this device's PIN, fingerprint or face
 			</button>
 		</div>
 		{#if problem}
@@ -346,6 +347,7 @@
 				work.
 			</p>
 			<RecoveryCodes codes={data.newCodes} />
+			<RecoveryCodesDownload codes={data.newCodes} />
 		{/if}
 		<form method="POST" action="?/regenerate">
 			<div class="actions">

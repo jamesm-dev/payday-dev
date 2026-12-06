@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { isHttpError } from '@sveltejs/kit';
 import { eq, sql } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseCalDate as d } from '#lib/domain/dates.ts';
 import { minor } from '#lib/domain/money.ts';
 import type { Db } from '#lib/server/db/open.ts';
@@ -413,10 +413,18 @@ describe('TSK-3ad574 signing in as a person whose account was just deleted', () 
 	});
 
 	it('still signs in a live person, under the lock, with a session and a cookie', async () => {
-		const { cookies, jar } = cookieJar();
-		await startSession(db, testEvent({ cookies }), 2, 'passkey');
-		expect(jar.get('session')).toBeTruthy();
-		expect(await sessionsOf(2)).toBe(3);
+		// startSession reads the real clock and sweeps expired sessions. Pinned to the fixtures' NOW,
+		// or the two sessions made at NOW expire 14 days later and the count drops (it failed from
+		// 2026-11-30 on).
+		vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+		try {
+			const { cookies, jar } = cookieJar();
+			await startSession(db, testEvent({ cookies }), 2, 'passkey');
+			expect(jar.get('session')).toBeTruthy();
+			expect(await sessionsOf(2)).toBe(3);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('treats a session whose owner is gone as signed out, and removes it', async () => {

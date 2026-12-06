@@ -1,8 +1,15 @@
 import type { BrowserContext, Locator, Page } from './support/test.ts';
 import { parseMinor } from '../src/lib/domain/money.ts';
 import { moneyText } from '../src/lib/format.ts';
-import { SIGNED_OUT } from './support/auth.ts';
-import { newAddress, newEmail, PEOPLE_PASSWORD, presentAs, signUp } from './support/people.ts';
+import { openPasswordStep, SIGNED_OUT } from './support/auth.ts';
+import {
+	finishSignUp,
+	newAddress,
+	newEmail,
+	PEOPLE_PASSWORD,
+	presentAs,
+	signUp
+} from './support/people.ts';
 import { expect, test, untilStarted } from './support/test.ts';
 
 /*
@@ -22,8 +29,7 @@ const STORE = { copy: 'payday-offline-copy', queue: 'payday-offline-queue' };
 /** Signs a new person up and through the shortest guided setup, onto a home screen with a number. */
 async function newPersonWithBudget(page: Page, email: string) {
 	await signUp(page, { email, address: newAddress() });
-	await page.getByRole('link', { name: 'Continue' }).click();
-	await expect(page).toHaveURL(/\/setup$/);
+	await finishSignUp(page);
 	await page.waitForLoadState('networkidle');
 	await page.getByRole('button', { name: 'Start' }).click();
 	await expect(page.getByRole('heading', { name: 'Your currency and time zone' })).toBeVisible();
@@ -235,8 +241,7 @@ test('TSK-e87f11 TSK-6ff9b3 TSK-b90a33 TSK-faf834 with no signal: the last numbe
 
 	await test.step('signed out another way, the copy goes and the sign-in page asks', async () => {
 		await untilStarted(page);
-		await page.waitForLoadState('networkidle');
-		await page.getByLabel('Email').fill(email);
+		await openPasswordStep(page, email, null);
 		await page.getByLabel('Password', { exact: true }).fill(PEOPLE_PASSWORD);
 		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 		await expect(page.getByTestId('safe-to-spend')).toBeVisible();
@@ -291,8 +296,7 @@ test('TSK-e377f0 two phones each log an expense offline, and both end with each 
 		await presentAs(other, newAddress());
 		await other.goto('/signin');
 		await untilStarted(other);
-		await other.waitForLoadState('networkidle');
-		await other.getByLabel('Email').fill(email);
+		await openPasswordStep(other, email, null);
 		await other.getByLabel('Password', { exact: true }).fill(PEOPLE_PASSWORD);
 		await other.getByRole('button', { name: 'Sign in', exact: true }).click();
 		await expect(other.getByTestId('safe-to-spend')).toHaveText(moneyText(before, 'USD'));
@@ -310,6 +314,12 @@ test('TSK-e377f0 two phones each log an expense offline, and both end with each 
 		await expect(page.getByTestId('not-sent')).toHaveCount(0);
 		await backOnline(second, other, homeReady(other));
 		await expect(other.getByTestId('not-sent')).toHaveCount(0);
+		// "Not sent yet" is also absent before a phone's offline code has drawn its rows, so that alone
+		// can pass while an expense is still on its way; reloading then cuts the send short. An empty
+		// queue is the proof: it empties only once the site saved each expense and sent data holding it.
+		for (const phone of [page, other]) {
+			await expect.poll(async () => (await stored(phone)).queue, { timeout: 20_000 }).toEqual([]);
+		}
 
 		for (const phone of [page, other]) {
 			await phone.reload();

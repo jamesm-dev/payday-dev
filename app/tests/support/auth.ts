@@ -28,8 +28,49 @@ export const OWNER_EMAIL = 'first.owner@example.test';
 export const NEW_PASSWORD = 'a different long passphrase 77';
 
 /**
- * Signs in on the sign-in page with a password. It types only once the page has hydrated: on a busy
- * machine WebKit's first tap could otherwise race the page's own start-up and the post's answer.
+ * The email step of /signin (ADR-0030), once the page has hydrated: types the email and presses
+ * Continue. A device that remembers an email opens at its password instead; then, unless it is this
+ * email, the pencil ("Change email") starts over first. It returns when the next step is on the page: the password
+ * for an account, the new password for none, or an alert (a refusal).
+ */
+export async function submitEmail(page: Page, email: string, path: string | null = '/signin') {
+	// A null path means the page is already open.
+	if (path !== null) await page.goto(path);
+	await page.waitForLoadState('networkidle');
+	const notYou = page.getByRole('button', { name: 'Change email' });
+	const next = page.getByRole('button', { name: 'Continue', exact: true });
+	await notYou.or(next).first().waitFor();
+	const box = page.getByLabel('Email', { exact: true });
+	if (await notYou.isVisible()) {
+		if ((await box.inputValue()) === email.trim().toLowerCase()) return;
+		await notYou.click();
+		await next.waitFor();
+		await page.waitForLoadState('networkidle');
+	}
+	await box.fill(email);
+	await next.click();
+	await page
+		.getByLabel('Password', { exact: true })
+		.or(page.getByLabel('New password', { exact: true }))
+		.or(page.getByRole('alert'))
+		.first()
+		.waitFor();
+}
+
+/** Goes through the email step to the password step of an account that exists. */
+export async function openPasswordStep(
+	page: Page,
+	email = OWNER_EMAIL,
+	path: string | null = '/signin'
+) {
+	await submitEmail(page, email, path);
+	await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
+}
+
+/**
+ * Signs in on the sign-in page with an email and a password, through the two steps. It types only once
+ * the page has hydrated: on a busy machine WebKit's first tap could otherwise race the page's own
+ * start-up and the post's answer.
  *
  * Then it waits for the answer: either the page moves on, or a refusal is announced (role="alert").
  * Signed in, the page goes on with location.replace(), and the page it lands on is let finish
@@ -41,9 +82,7 @@ export async function signInWithPassword(
 	password = OWNER_PASSWORD,
 	email = OWNER_EMAIL
 ) {
-	await page.goto('/signin');
-	await page.waitForLoadState('networkidle');
-	await page.getByLabel('Email', { exact: true }).fill(email);
+	await openPasswordStep(page, email);
 	await page.getByLabel('Password', { exact: true }).fill(password);
 	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 	await expect

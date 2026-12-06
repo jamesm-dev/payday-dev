@@ -94,6 +94,31 @@ export async function popNewest(db: Db, scope: string, key: string): Promise<voi
 		.where(and(eq(attemptCounter.scope, scope), eq(attemptCounter.key, key)));
 }
 
+/**
+ * Takes the newest count of (scope, key) if it is still live, and says whether it did. ONE statement,
+ * so two requests racing for the same count cannot both get it: the second waits on the row lock, then
+ * sees what the first left. Used for one-time markers.
+ */
+export async function takeNewest(
+	db: Db,
+	scope: string,
+	key: string,
+	now: number
+): Promise<boolean> {
+	const taken = await db
+		.update(attemptCounter)
+		.set({ stamps: sql`${STAMPS}[1:cardinality(${STAMPS}) - 1]` })
+		.where(
+			and(
+				eq(attemptCounter.scope, scope),
+				eq(attemptCounter.key, key),
+				sql`cardinality(${STAMPS}) > 0 and ${STAMPS}[cardinality(${STAMPS})] > ${now}::bigint`
+			)
+		)
+		.returning({ key: attemptCounter.key });
+	return taken.length > 0;
+}
+
 /** Gives back the one count whose stamp is `stamp` (a held slot). Nothing if it already expired. */
 export async function removeStamp(
 	db: Db,

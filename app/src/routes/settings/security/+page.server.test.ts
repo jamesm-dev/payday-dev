@@ -129,6 +129,31 @@ describe('TSK-5ff868 TSK-55c7a4 adding an email in Settings and Security', () =>
 	});
 });
 
+describe('TSK-c34f6f a changed email is the one this device remembers', () => {
+	/** A confirmed browser with its cookie jar in hand, holding what the device remembers. */
+	async function device(remembered: Record<string, string>) {
+		const { token } = await createSession(db, ownerId, 'test');
+		await stepUps.markAssertion(db, sha256Hex(token));
+		const { cookies, jar } = cookieJar({ session: token, ...remembered });
+		return { me: { id: sha256Hex(token), cookies, address: nextIp() }, jar };
+	}
+
+	it('replaces the old remembered email with the new one', async () => {
+		const { me, jar } = await device({ 'payday-email': 'old@example.com' });
+		await act('setEmail', me, { email: 'New@Example.com' });
+		expect(jar.get('payday-email')).toBe('new@example.com');
+	});
+
+	it('leaves a device that forgot its email forgetting it, and sets nothing when the change fails', async () => {
+		const forgot = await device({});
+		await act('setEmail', forgot.me, { email: 'new@example.com' });
+		expect(forgot.jar.has('payday-email')).toBe(false);
+		const failing = await device({ 'payday-email': 'old@example.com' });
+		await act('setEmail', failing.me, { email: 'bo@example.com' });
+		expect(failing.jar.get('payday-email')).toBe('old@example.com');
+	});
+});
+
 describe('TSK-5ff868 TSK-be6817 changing the email is limited, so "taken" cannot list accounts', () => {
 	it('charges every try to the ACCOUNT, taken ones too, and changing address does not get around it', async () => {
 		const me = await browser(true);

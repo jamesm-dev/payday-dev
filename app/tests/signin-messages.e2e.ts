@@ -1,5 +1,11 @@
 import { expect, test, type Browser, type Page } from './support/test.ts';
-import { OWNER_EMAIL, OWNER_PASSWORD, SIGNED_OUT, signInWithPassword } from './support/auth.ts';
+import {
+	openPasswordStep,
+	OWNER_EMAIL,
+	OWNER_PASSWORD,
+	SIGNED_OUT,
+	signInWithPassword
+} from './support/auth.ts';
 
 /*
  * Sign-in errors show where the tagline is, typed out, then give way to the tagline again. Failed
@@ -82,10 +88,8 @@ test.describe('sign-in messages appear as the tagline', () => {
 				)
 			);
 		});
-		await page.goto('/signin');
-		await page.waitForLoadState('networkidle');
+		await openPasswordStep(page, OWNER_EMAIL);
 		await page.evaluate(() => ((window as unknown as { __marker: number }).__marker = 1));
-		await page.getByLabel('Email', { exact: true }).fill(OWNER_EMAIL);
 		await page.getByLabel('Password', { exact: true }).fill('not the password at all');
 		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
@@ -126,8 +130,7 @@ test.describe('sign-in messages appear as the tagline', () => {
 		baseURL
 	}) => {
 		const { context, page } = await visitor(browser, baseURL!, 73, { reducedMotion: 'reduce' });
-		await page.goto('/signin');
-		await page.waitForLoadState('networkidle');
+		await openPasswordStep(page);
 		await page.getByText('Use a recovery code').click();
 		await page.getByLabel('Recovery code').fill('AAAA-BBBB-CCCC-DDDD');
 		await page.getByRole('button', { name: 'Sign in with recovery code' }).click();
@@ -146,8 +149,7 @@ test.describe('sign-in messages appear as the tagline', () => {
 		const { context, page } = await visitor(browser, baseURL!, 76, { reducedMotion: 'reduce' });
 		const panel = page.locator('details.recovery');
 		const summary = page.getByText('Forgot your password? Use a recovery code');
-		await page.goto('/signin');
-		await page.waitForLoadState('networkidle');
+		await openPasswordStep(page);
 		await summary.click();
 		await page.getByLabel('Recovery code').fill('AAAA-BBBB-CCCC-DDDD');
 		await page.getByRole('button', { name: 'Sign in with recovery code' }).click();
@@ -157,7 +159,6 @@ test.describe('sign-in messages appear as the tagline', () => {
 		await expect(panel).not.toHaveAttribute('open');
 		// Typing clears the recovery error's mark, and Sign in goes busy: each re-renders the page, and
 		// neither may reopen the panel.
-		await page.getByLabel('Email', { exact: true }).fill(OWNER_EMAIL);
 		await page.getByLabel('Password', { exact: true }).fill('not the password at all');
 		await expect(panel).not.toHaveAttribute('open');
 		await page.getByRole('button', { name: 'Sign in', exact: true }).click();

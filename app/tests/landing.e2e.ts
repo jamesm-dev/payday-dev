@@ -69,11 +69,11 @@ test.describe('TSK-04a739 a signed-out visitor at / gets the product page', () =
 			await expect(page.locator('summary', { hasText: question })).toBeVisible();
 		}
 
-		// "Create a free account" in the first screen and at the end, both to /signin/new.
+		// "Create a free account" in the first screen and at the end, both to /signin (the one door, TSK-ca957b).
 		const creates = page.getByRole('link', { name: 'Create a free account', exact: true });
 		await expect(creates).toHaveCount(2);
 		for (const link of await creates.all()) {
-			await expect(link).toHaveAttribute('href', '/signin/new');
+			await expect(link).toHaveAttribute('href', '/signin');
 		}
 
 		// "Sign in" at the top, in the first screen and at the end, all to /signin.
@@ -84,7 +84,7 @@ test.describe('TSK-04a739 a signed-out visitor at / gets the product page', () =
 
 		await signIns.nth(1).click();
 		await expect(page).toHaveURL(/\/signin$/);
-		await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
+		await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
 	});
 
 	test('TSK-d22bce says what Payday is and is not, and nothing the app does not do', async ({
@@ -125,15 +125,15 @@ test.describe('TSK-04a739 a signed-out visitor at / gets the product page', () =
 		const creates = page.getByRole('link', { name: 'Create a free account', exact: true });
 		await expect(creates).toHaveCount(2);
 		for (const link of await creates.all()) {
-			await expect(link).toHaveAttribute('href', '/signin/new');
+			await expect(link).toHaveAttribute('href', '/signin');
 		}
 		await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toHaveCount(3);
 		// Links, not buttons: nothing on the page posts a form.
 		await expect(page.getByRole('button')).toHaveCount(0);
-		// The first button leads to the sign-up form.
+		// The first button leads to the one door, which starts with the email.
 		await creates.first().click();
-		await expect(page).toHaveURL(/\/signin\/new$/);
-		await expect(page.getByRole('heading', { name: 'Create a free account' })).toBeVisible();
+		await expect(page).toHaveURL(/\/signin$/);
+		await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
 	});
 
 	test('TSK-161509 the app screens are real pictures with words, fixed sizes, and phone-sized files', async ({
@@ -335,7 +335,7 @@ test.describe('TSK-2c985a the product page reads without JavaScript', () => {
 		await expect(page).toHaveURL(/\/signin$/);
 		await page.goBack();
 		await page.getByRole('link', { name: 'Create a free account', exact: true }).first().click();
-		await expect(page).toHaveURL(/\/signin\/new$/);
+		await expect(page).toHaveURL(/\/signin$/);
 	});
 });
 

@@ -116,7 +116,7 @@
 				</p>
 				<div class="cta">
 					{#if canSignUp}
-						<a class="btn big" href={resolve('/signin/new')}>Create a free account</a>
+						<a class="btn big" href={resolve('/signin')}>Create a free account</a>
 						<a class="btn secondary big" href={resolve('/signin')}>Sign in</a>
 						<p class="soon">Free. No bank login. Up to {PEOPLE} people for now.</p>
 					{:else}
@@ -336,7 +336,7 @@
 				{#if canSignUp}
 					<p>Free, private and simple. No bank login. Up to {PEOPLE} people for now.</p>
 					<div class="end-buttons">
-						<a class="btn big" href={resolve('/signin/new')}>Create a free account</a>
+						<a class="btn big" href={resolve('/signin')}>Create a free account</a>
 						<a class="btn secondary big" href={resolve('/signin')}>Sign in</a>
 					</div>
 				{:else}

@@ -1,7 +1,7 @@
 ---
 title: Many People And Any Device
 created: 2026-11-15
-updated: 2026-11-16
+updated: 2026-12-06
 tags: [moc, theme]
 status: active
 ---
@@ -21,11 +21,13 @@ every device, and keep using it when the signal drops.
 | [[Many People On One Site]] | next | 5 / 5 / 2 | committed |
 | [[Offline Use With Sync]] | next | 4 / 5 / 2 | committed |
 | [[Found In Search]] | now | 3 / 2 / 4 | committed |
+| [[Email First Sign-In]] | now | 3 / 2 / 4 | committed |
 
 The first two reverse a founding choice in [[SPECS]], one person online, so both go to `/shape`
 rather than straight to an epic. They are separable: offline use helps one owner too, and many
 people can share a site that works online only. [[Found In Search]] needs neither for its first
-part, a public home page, so the owner asked for it at once.
+part, a public home page, so the owner asked for it at once. [[Email First Sign-In]], added
+2026-12-06, makes the sign-in page one door for new and returning people.
 
 ## Committed epics
 
@@ -39,6 +41,7 @@ part, a public home page, so the owner asked for it at once.
 | [[Product Landing Page]] | 10 |
 | [[Offline Number And Expenses]] | 11 |
 | [[Continue With Google]] | 12 |
+| [[Start With The Email]] | 13 |
 
 ## Open questions
 

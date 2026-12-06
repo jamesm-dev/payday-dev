@@ -1,5 +1,6 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
+import { submitEmail } from './auth.ts';
 
 /*
  * Helpers for the two-person tests (the people-* projects): each makes accounts of its own and never
@@ -26,8 +27,8 @@ export const presentAs = (page: Page, address: string) =>
 	page.context().setExtraHTTPHeaders({ 'x-forwarded-proto': 'http', 'x-forwarded-for': address });
 
 /**
- * Types the form on /signin/new once the page has hydrated. It does not press the button: tests of
- * a refusal use it too.
+ * Goes through the email step to the new-password step and types it, once the page has hydrated. It
+ * does not press the button: tests of a refusal use it too.
  */
 export async function fillSignUp(
 	page: Page,
@@ -37,11 +38,9 @@ export async function fillSignUp(
 		again = password
 	}: { email: string; password?: string; again?: string }
 ) {
-	await page.goto('/signin/new');
-	await page.waitForLoadState('networkidle');
-	await page.getByLabel('Email').fill(email);
-	await page.getByLabel('Password', { exact: true }).fill(password);
-	await page.getByLabel('Type the password again').fill(again);
+	await submitEmail(page, email);
+	await page.getByLabel('New password', { exact: true }).fill(password);
+	await page.getByLabel('Type it again').fill(again);
 }
 
 /**
@@ -57,4 +56,11 @@ export async function signUp(
 	await page.getByRole('button', { name: 'Create a free account' }).click();
 	await expect(page.getByRole('heading', { name: 'Save your recovery codes' })).toBeVisible();
 	return page.getByTestId('recovery-code').allTextContents();
+}
+
+/** From the recovery codes: saved, no device offer wanted, and on to guided setup. */
+export async function finishSignUp(page: Page) {
+	await page.getByRole('link', { name: "I've saved these" }).click();
+	await page.getByRole('button', { name: 'Not now' }).click();
+	await expect(page).toHaveURL(/\/setup$/);
 }

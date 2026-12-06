@@ -1,7 +1,7 @@
 ---
 title: SPECS
 created: 2026-10-31
-updated: 2026-11-16
+updated: 2026-12-06
 tags: [specs, project]
 status: active
 ---
@@ -201,6 +201,7 @@ Enough to start migrations, not a final schema.
 | 28 | Motion on the product page (Phase 10) | anime.js, on the signed-out page only | The owner's choice, 2026-11-15 | [[ADR-0025 Anime.js For The Landing Page]] |
 | 29 | A backup from another account (Phase 9) | A backup says whose it is; one from another account restores only after the person ticks that it is theirs, so recovery into a new account stays possible | Decided during the build, 2026-11-16: Supabase's free plan keeps no backups, so a hard refusal would make recovery impossible | [[ADR-0027 A Backup From Another Account Needs A Tick]] |
 | 30 | Google sign-in (Phase 12) | Built completely and switched off until the owner sets two Netlify variables; no automatic linking by email | The owner's request, 2026-11-16: "make sure to prepare everything to when I enable user login via google" | [[ADR-0028 Google Sign-In Built Switched Off]] |
+| 31 | The sign-in page (Phase 13) | The email first, then a password or a new password; the email step says whether an account exists, limited per address; a device remembers its email | The owner's choice, 2026-12-06: "first show only the email input if user is not known", and "yes, with a limit" | [[ADR-0030 Email First Sign-In Says Whether An Account Exists]] |
 
 ## Open questions
 

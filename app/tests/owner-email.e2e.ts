@@ -1,5 +1,11 @@
 import { expect, test, type Browser, type Page } from './support/test.ts';
-import { OWNER_EMAIL, OWNER_PASSWORD, projectHeaders, signInWithPassword } from './support/auth.ts';
+import {
+	openPasswordStep,
+	OWNER_EMAIL,
+	OWNER_PASSWORD,
+	projectHeaders,
+	signInWithPassword
+} from './support/auth.ts';
 
 /*
  * TSK-55c7a4, TSK-5ff868, TSK-be6817: the shared owner gave their email at the first registration
@@ -13,9 +19,7 @@ const WRONG = 'That email or password is not right. Check both, then try again.'
 
 /** Sign in on the form with an email and a password; the page either moves on or says why not. */
 async function signInWith(page: Page, email: string, password = OWNER_PASSWORD) {
-	await page.goto('/signin');
-	await page.waitForLoadState('networkidle');
-	await page.getByLabel('Email', { exact: true }).fill(email);
+	await openPasswordStep(page, email);
 	await page.getByLabel('Password', { exact: true }).fill(password);
 	await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 	await expect
@@ -50,20 +54,27 @@ test.describe('TSK-55c7a4 the owner signs in with the email from the first regis
 		await page.getByRole('main').getByRole('button', { name: 'Sign out', exact: true }).click();
 		await expect(page).toHaveURL(/\/signin$/);
 
-		// Blank: the browser asks for the email itself. Without that check, the site says so too.
+		// Signed out, the device still knows the email. The pencil opens the email step with it in the box.
 		await page.waitForLoadState('networkidle');
+		await page.getByRole('button', { name: 'Change email' }).click();
 		const email = page.getByLabel('Email', { exact: true });
+		await expect(email).toHaveValue(EMAIL);
+		// Blank: the browser asks for the email itself. Without that check, the site says so too.
 		await expect(email).toHaveAttribute('required', '');
 		await expect(page.getByText('leave it empty')).toHaveCount(0);
+		await email.fill('');
 		await email.evaluate((el) => el.removeAttribute('required'));
-		await page.getByLabel('Password', { exact: true }).fill(OWNER_PASSWORD);
-		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await page.getByRole('button', { name: 'Continue', exact: true }).click();
 		await expect(page.getByRole('alert')).toContainText('Enter your email.');
 		await expect(page).toHaveURL(/\/signin/);
 
-		// An email nobody has, with the right password, says exactly what a wrong password says.
-		await signInWith(page, 'nobody.at.all@example.test');
-		await expect(page.getByRole('alert')).toContainText(WRONG);
+		// An email nobody has, with the right password, posted by hand to the password step, says exactly
+		// what a wrong password says: only the email step tells whether an email has an account.
+		const unknown = await page.request.post('/signin?/password', {
+			form: { email: 'nobody.at.all@example.test', password: OWNER_PASSWORD },
+			headers: { origin: new URL(page.url()).origin }
+		});
+		expect(await unknown.text()).toContain(WRONG);
 	});
 
 	test('the email and the password sign in, in any case, and go to the page asked for', async ({

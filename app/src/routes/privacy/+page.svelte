@@ -118,6 +118,14 @@
 		by email, so keep your recovery codes safe.
 	</p>
 
+	<h2>Remembering you on this device</h2>
+	<p>
+		After you sign in, this phone or computer remembers your email, so next time it asks only for
+		your password. It is kept in a small cookie that only holds your email. It stays for one year.
+		If this is not your device, tap the pencil beside the email on the sign-in page, and it forgets
+		the email. It also forgets it when you delete your account.
+	</p>
+
 	<h2>No selling, no ads, no tracking</h2>
 	<p>
 		Your data is not sold. There are no ads. There is no tracking of what you do, and no outside

@@ -5,6 +5,7 @@ import { expand, type Override } from '../src/lib/domain/schedule.ts';
 import { dateText, moneyText } from '../src/lib/format.ts';
 import {
 	AUTH_STATE,
+	openPasswordStep,
 	OWNER_EMAIL,
 	OWNER_PASSWORD,
 	SIGNED_OUT,
@@ -218,8 +219,7 @@ test.describe.serial('TSK-4BCCC7 first-run setup for the fixture household, at p
 		await expect(page).toHaveURL(/\/signin$/);
 
 		// Back in, even by an old link to another page: setup, at the step it was on.
-		await page.goto('/signin?next=%2Fplan');
-		await page.getByLabel('Email', { exact: true }).fill(OWNER_EMAIL);
+		await openPasswordStep(page, OWNER_EMAIL, '/signin?next=%2Fplan');
 		await page.getByLabel('Password', { exact: true }).fill(OWNER_PASSWORD);
 		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 		await expect(page).toHaveURL(/\/setup$/);
