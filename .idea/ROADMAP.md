@@ -1,7 +1,7 @@
 ---
 title: ROADMAP
 created: 2026-10-31
-updated: 2026-11-16
+updated: 2026-12-06
 tags: [roadmap, project]
 status: active
 ---
@@ -15,7 +15,8 @@ status: active
 > page, and is built first because it is small. Phases 9 to 11, shaped late on 2026-11-15, open
 > Payday to other people: their own budgets with an email and a password, a product page that sells
 > it, and use without signal. On 2026-11-16 the product page went first, at the owner's choice, and
-> sign-up changed from Google to email (no domain to buy). The riskiest assumption — that the owner keeps a payday habit, having never budgeted
+> sign-up changed from Google to email (no domain to buy). Phase 13, added 2026-12-06, makes
+> sign-in one door that starts with the email. The riskiest assumption — that the owner keeps a payday habit, having never budgeted
 > before — is tested from the first real payday after Phase 2. It can be tested sooner and for free: do the next two paydays as a check-in by hand, in a
 > notes app, while Phases 0 and 1 are built.
 
@@ -32,8 +33,9 @@ status: active
 | 8 | A front door | A public home page in simple words, SEO 100 on the public pages | in-progress |
 | 9 | Open to everyone | Anyone signs up with an email and a password and gets a private budget of their own, up to 100 accounts | verified |
 | 10 | A product page | A product page that describes Payday accurately, shows the app, moves, and scores SEO 100 | verified |
-| 11 | Works without signal | With no signal: the last number and plan, and expenses logged and sent later | planned |
+| 11 | Works without signal | With no signal: the last number and plan, and expenses logged and sent later | verified |
 | 12 | Ready for Google | "Continue with Google" fully built and switched off; the owner turns it on with two Netlify variables | verified |
+| 13 | Start with the email | One sign-in door: the email first, then a password or a new password; a device remembers its email | planned |
 
 Phase status: `planned` → `in-progress` → `verified` (`/setup`: every criterion it can check is
 met) → `done` (`/ship`: the release is live).
@@ -54,6 +56,7 @@ graph LR
   P8 --> P10
   P9 --> P11[Phase 11 - Works without signal]
   P9 --> P12[Phase 12 - Ready for Google]
+  P12 --> P13[Phase 13 - Start with the email]
 ```
 
 Phase 3 needs the schedule from Phase 1, so loan payments count in the safe-to-spend number, and the
@@ -577,6 +580,41 @@ Google account, and my budget opened. With the variables empty, the button was n
 
 **Non-goals.** Linking by matching email, other providers (Apple, Facebook), a sign-up that skips
 the account limit, checking emails, email reset, and turning it on (the owner's step, at release).
+
+---
+
+## Phase 13 — Start with the email
+
+Added by `/epic` on 2026-12-06, at the owner's request: "first show only the email input if user is
+not known so that user fills up the email first then we check if the email already exist or
+assocated to an account we will know what to show next" ([[ADR-0030 Email First Sign-In Says Whether An Account Exists]],
+amending [[ADR-0026 Email And Password Sign-Up For Now]]). Built on Phases 9, 11 and 12, which keep
+everything they verified.
+
+**Goal.** Everyone, new or returning, comes in through one page that asks for the email first and
+then shows the right next step; the owner's own phone opens at the password.
+
+**Epics.** [[Start With The Email]] — 9 tasks, 23 points. The ninth, saving recovery codes by copy
+or download, was added during the build at the owner's request.
+
+**Exit criteria**
+- [ ] An email with an account goes on to the password, and one without to a new password that creates the account with recovery codes and guided setup, on iPhone, Android and laptop, with and without JavaScript.
+- [ ] One address checking many emails is slowed after 10 in 10 minutes and refused past 30 in an hour, and the password step says nothing new about which emails have accounts, in tests.
+- [ ] A checked or remembered email stays in its box, locked, with an edit icon inside it that forgets the email and unlocks the box; a device that signed in opens there, at the password, in a browser test.
+- [ ] Every way in that works today still works: the device's PIN, fingerprint or face, a recovery code, Google while it is on, and the setup code on an empty site.
+- [ ] At release, the owner signs in on the live site through the email step.
+
+**Demo.** "I typed my email and Payday asked for my password. My friend typed theirs and was asked
+to choose one. Next morning my phone went straight to the password."
+
+> [!warning] Risks
+> - It says whether an email has an account; the limit per address is the guard, and a shared
+>   mobile address must not lock people out.
+> - Every browser test signs in, so the sign-in helpers change everywhere at once.
+> - Auth and the sign-in page are on the Caution list: every change is reviewed.
+
+**Non-goals.** Email checks, password reset by email, magic links, a site-wide ceiling on email
+checks, and any change to the account limit.
 
 ---
 

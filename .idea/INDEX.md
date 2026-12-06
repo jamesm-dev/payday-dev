@@ -1,7 +1,7 @@
 ---
 title: INDEX
 created: 2026-10-31
-updated: 2026-11-16
+updated: 2026-12-06
 tags: [moc]
 status: active
 ---
@@ -19,15 +19,16 @@ status: active
 > email and a password (Google waits for a domain, ADR-0026), a product page and offline use. The
 > product page, Phase 10, went live first; Phase 9 and Phase 12 (Google sign-in built switched off,
 > ready for the owner to turn on, ADR-0028) went live on 2026-11-16. Phase 11, offline use, is
-> verified on its branch (ADR-0029). 18 ideas across 5 themes, 12 committed into 32 epics (3 cut),
-> 29 decisions.
+> verified on its branch (ADR-0029). Phase 13, added 2026-12-06, makes sign-in one door that starts
+> with the email (ADR-0030). 19 ideas across 5 themes, 13 committed into 33 epics (3 cut),
+> 30 decisions.
 
 ## Themes
 
 - [[Paycheck And Bills Out Of Sync]] — pay and bills arrive on different rhythms; the problem is timing. *(7 ideas, 6 committed)*
 - [[Getting Out Of Debt]] — many loans make the total and the end date invisible. *(2 ideas, 1 committed)*
 - [[Tracking Without Willpower]] — tracking never started; capture must not need daily discipline. *(5 ideas, 2 committed)*
-- [[Many People And Any Device]] — many people, any device, even offline; Payday was built for one person online. *(3 ideas, 3 committed)*
+- [[Many People And Any Device]] — many people, any device, even offline; Payday was built for one person online. *(4 ideas, 4 committed)*
 - [[Build Or Adopt]] — whether to build at all; dormant, the answer was build. *(1 idea, 0 committed)*
 
 ## Committed
@@ -46,6 +47,7 @@ status: active
 | [[Found In Search]] | [[Public Home Page]], [[Product Landing Page]] | 8, 10 |
 | [[Many People On One Site]] | [[Every Budget Has Its Owner]], [[Sign Up With Email And Password]], [[Your Account And Your Data]], [[Product Landing Page]], [[Continue With Google]] | 9, 10, 12 |
 | [[Offline Use With Sync]] | [[Offline Number And Expenses]] | 11 |
+| [[Email First Sign-In]] | [[Start With The Email]] | 13 |
 
 ## Where the build stands
 
@@ -64,6 +66,7 @@ status: active
 | 10 | verified | Live since deploy 6afa007f, Lighthouse SEO 100 live; its sign-up button live with Phase 9 since deploy 6afa417b |
 | 11 | verified | Built and verified 2026-11-16 on `phase-11-offline` (ADR-0029); left: a real iPhone with no signal |
 | 12 | verified | Live switched off since deploy 6afa417b; left: the owner turns it on and signs in |
+| 13 | planned | Added 2026-12-06; built with `/work-on` on `email-first-signin` |
 
 Epics in progress: [[Walking Skeleton Deployed]], [[Installable App Shell]],
 [[Private Single User Access]], [[Guided First Run Setup]], [[Paycheck List Export]],
@@ -78,6 +81,7 @@ Epics in progress: [[Walking Skeleton Deployed]], [[Installable App Shell]],
 [[Early Payments Count Once]], [[Product Landing Page]], [[Every Budget Has Its Owner]],
 [[Sign Up With Email And Password]], [[Your Account And Your Data]],
 [[Offline Number And Expenses]]. Built and switched off, waiting for the owner: [[Continue With Google]].
+Planned: [[Start With The Email]].
 
 ## Promising, unshaped
 
@@ -126,16 +130,18 @@ In the order the roadmap would reach for them:
 - [[ADR-0023 Google Sign-In For New Accounts]] — superseded by ADR-0026, 2026-11-16
 - [[ADR-0024 Offline Copy And Queued Expenses]] — accepted; the owner's choice, 2026-11-15
 - [[ADR-0025 Anime.js For The Landing Page]] — accepted; the owner's choice, 2026-11-15
-- [[ADR-0026 Email And Password Sign-Up For Now]] — accepted; the owner's choice, 2026-11-16
+- [[ADR-0026 Email And Password Sign-Up For Now]] — accepted; the owner's choice, 2026-11-16; amended by ADR-0028 and ADR-0030
 - [[ADR-0027 A Backup From Another Account Needs A Tick]] — accepted; decided during the Phase 9 build, 2026-11-16
 - [[ADR-0028 Google Sign-In Built Switched Off]] — accepted; the owner's request, 2026-11-16; amends ADR-0026
 - [[ADR-0029 Offline Copy In Local Storage]] — accepted; ends the Phase 11 spike, builds ADR-0024
+- [[ADR-0030 Email First Sign-In Says Whether An Account Exists]] — accepted; the owner's choice, 2026-12-06; amends ADR-0026
 
 ## Sessions
 
 - [[2026-10-31 Brainstorm - Personal Budget App]]
 - [[2026-11-01 Brainstorm - Paycheck List Export]]
 - [[2026-11-15 Brainstorm - Pay Rhythm And Early Bills]]
+- [[2026-12-06 Brainstorm - Email First Sign-In]]
 
 ## About this vault
 
