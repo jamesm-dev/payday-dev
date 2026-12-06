@@ -8,11 +8,18 @@
 	let {
 		paycheck,
 		heading = false,
+		current = false,
 		marking = false,
 		onpay
 	}: {
 		paycheck: PaycheckView;
 		heading?: boolean;
+		/**
+		 * "This paycheck" on the Plan: the pay already received and what it still pays before the next
+		 * payday, with the same checks and buttons. No set-asides, no "left over" (that is the number
+		 * on Home) and no downloads.
+		 */
+		current?: boolean;
 		/** On the Plan page: a Paid early button on each bill, and the list's three downloads. */
 		marking?: boolean;
 		/** Paid early was tapped, with a script: the page opens its box instead of loading again. */
@@ -39,17 +46,19 @@
 <article
 	class="card paycheck"
 	id={`paycheck-${paycheck.iso}`}
-	data-testid="paycheck"
+	data-testid={current ? 'this-paycheck' : 'paycheck'}
 	data-payday={paycheck.iso}
 >
 	<header>
-		{#if heading}
+		{#if current}
+			<h2>This paycheck</h2>
+		{:else if heading}
 			<h2>{paycheck.payday}</h2>
 		{:else}
 			<p class="when">{paycheck.payday}</p>
 		{/if}
 		<p class="pay">{paycheck.pay}</p>
-		{#if marking}
+		{#if marking && !current}
 			<!--
 				No `download` attribute: the server already sends each file as an attachment with its name,
 				so a plain link downloads it and stays on this page. The attribute would hand the request to
@@ -73,16 +82,26 @@
 			</KebabMenu>
 		{/if}
 	</header>
-	{#if paycheck.isToday}<p class="muted">Today. This pay has already arrived.</p>{/if}
-	{#if paycheck.monthNote}
-		<p class="tag" data-testid="month-note">{paycheck.monthNote}</p>
+	{#if current}
+		<p class="muted covers-head">
+			Paid {paycheck.payday}. Still to pay from it, up to and including {paycheck.ends}:
+		</p>
+	{:else}
+		{#if paycheck.isToday}<p class="muted">Today. This pay has already arrived.</p>{/if}
+		{#if paycheck.monthNote}
+			<p class="tag" data-testid="month-note">{paycheck.monthNote}</p>
+		{/if}
+		<p class="muted covers-head">
+			Covers everything up to and including {paycheck.ends}
+		</p>
 	{/if}
-	<p class="muted covers-head">
-		Covers everything up to and including {paycheck.ends}
-	</p>
 
 	{#if paycheck.covers.length === 0}
-		<p class="muted">No bills or loan payments fall in this stretch.</p>
+		<p class="muted">
+			{current
+				? 'Nothing is left to pay from it before your next payday.'
+				: 'No bills or loan payments fall in this stretch.'}
+		</p>
 	{:else}
 		<ul class="lines" data-testid="covers">
 			{#each paycheck.covers as line, i (i)}
@@ -155,7 +174,8 @@
 		</ul>
 	{/if}
 
-	{#if paycheck.setAsides.length > 0}
+	<!-- "This paycheck" has no set-asides and no foot: what is left of that pay is the number on Home. -->
+	{#if !current && paycheck.setAsides.length > 0}
 		<p class="muted">Put aside from this paycheck for bills that are further off:</p>
 		<ul class="lines" data-testid="set-asides">
 			{#each paycheck.setAsides as line, i (i)}
@@ -167,12 +187,12 @@
 		</ul>
 	{/if}
 
-	{#if paycheck.short}
+	{#if !current && paycheck.short}
 		<Notice tone="danger" level={3} testid="short">
 			{#snippet title()}<span class="figure">{paycheck.shortBy}</span> short{/snippet}
 			<p>This paycheck cannot cover everything in this stretch.</p>
 		</Notice>
-	{:else}
+	{:else if !current}
 		<p class="left card-foot" data-testid="left">
 			<span>Left over</span>
 			<strong>{paycheck.left}</strong>

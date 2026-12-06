@@ -4,6 +4,7 @@
  */
 import type { CalDate } from '#lib/domain/dates.ts';
 import { ledger, entryFor, type Ledger } from '#lib/domain/carry.ts';
+import { previousPayday } from '#lib/domain/periods.ts';
 import { owedNow, planPaychecks, type Paycheck } from '#lib/domain/plan.ts';
 import type { Item } from '#lib/domain/schedule.ts';
 import { dateText, moneyText } from '#lib/format.ts';
@@ -199,7 +200,18 @@ export function presentPaycheck(
 export type OwedLine = { name: string; amount: string; from: string; text: string; apart: boolean };
 
 export type PlanPage =
-	| { state: 'ready'; today: string; paychecks: PaycheckView[]; owed: OwedLine[] }
+	| {
+			state: 'ready';
+			today: string;
+			/**
+			 * "This paycheck": on a day that is not payday, the pay already received and what it still
+			 * pays after today, up to and including the next payday. Null on payday (the first paycheck
+			 * is today's) and before the first pay.
+			 */
+			current: PaycheckView | null;
+			paychecks: PaycheckView[];
+			owed: OwedLine[];
+	  }
 	| { state: 'empty'; today: string };
 
 /** The next `count` paychecks from today, in words. Empty when no pay is scheduled. */
@@ -227,23 +239,25 @@ export async function buildPlan(
 		carryAnswers,
 		missed
 	});
-	const paychecks = planPaychecks(plan.items, plan.overrides, plan.today, count, paidMarks, {
-		ledger: walk,
-		carryAnswers,
-		paidParts,
-		today: plan.today
-	});
+	const carry = { ledger: walk, carryAnswers, paidParts, today: plan.today };
+	const paychecks = planPaychecks(plan.items, plan.overrides, plan.today, count, paidMarks, carry);
 	if (paychecks.length === 0) return { state: 'empty', today: plan.today };
 	const marks = { items: plan.items, paid: await paidOccurrences(db, ownerId, plan.items), walk };
 	// Where the number's window ends: the first payday after today.
 	const first = paychecks[0];
 	const next = first.payday > plan.today ? first.payday : first.ends;
+	const current =
+		first.payday > plan.today
+			? currentPaycheck(plan.items, plan.overrides, plan.today, first.payday, paidMarks, carry)
+			: null;
 	const currency = plan.settings.currency;
 	return {
 		state: 'ready',
 		today: plan.today,
+		current: current ? presentPaycheck(current, plan.today, currency, marks, next) : null,
 		paychecks: paychecks.map((p) => presentPaycheck(p, plan.today, currency, marks, next)),
-		owed: owedNow(paychecks, walk, plan.items).map((o) => {
+		// A carry shown inside a payment on "This paycheck" is not listed again on its own.
+		owed: owedNow(current ? [current, ...paychecks] : paychecks, walk, plan.items).map((o) => {
 			const amount = moneyText(o.amount, currency);
 			const from = shortDate(o.carriedFrom, plan.today);
 			return {
@@ -255,4 +269,24 @@ export async function buildPlan(
 			};
 		})
 	};
+}
+
+/**
+ * The paycheck under way: from the last payday, with the same walk of parts, marks and carries as
+ * the others, cut to the payments still ahead of today (what Home's "Already spoken for" holds). Null
+ * with no payday before today, or when the last payday's span does not end at the next payday.
+ */
+function currentPaycheck(
+	items: Parameters<typeof planPaychecks>[0],
+	overrides: Parameters<typeof planPaychecks>[1],
+	today: CalDate,
+	next: CalDate,
+	paidMarks: Parameters<typeof planPaychecks>[4],
+	carry: Parameters<typeof planPaychecks>[5]
+): Paycheck | null {
+	const last = previousPayday(items, overrides, today);
+	if (!last) return null;
+	const [p] = planPaychecks(items, overrides, last, 1, paidMarks, carry);
+	if (!p || p.payday !== last || p.ends !== next) return null;
+	return { ...p, covers: p.covers.filter((o) => o.date > today) };
 }

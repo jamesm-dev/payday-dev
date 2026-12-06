@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './support/test.ts';
-import { ITEM_ID } from './support/household.ts';
+import { ITEM_ID, todayNow } from './support/household.ts';
 
 /*
  * Read-only checks of the home, plan and schedule screens: page headers, tappable rows, section
@@ -190,6 +190,46 @@ test.describe('a field and its button', () => {
 			expect(Math.abs(centre(button) - centre(money))).toBeLessThanOrEqual(2);
 			expect(button.x).toBeGreaterThanOrEqual(money.x + money.width);
 		}
+	});
+});
+
+/*
+ * "This paycheck": on a day that is not the owner's payday, the Plan opens with the pay already
+ * received and what it still pays before the next payday; on payday the first paycheck is today's
+ * and there is no extra card. Which of the two today is comes from the page's own first paycheck.
+ */
+async function expectThisPaycheck(page: Page) {
+	await page.goto('/plan');
+	const firstPayday = await page.getByTestId('paycheck').first().getAttribute('data-payday');
+	const current = page.getByTestId('this-paycheck');
+	if (firstPayday === todayNow()) {
+		await expect(current).toHaveCount(0);
+		return;
+	}
+	await expect(current.getByRole('heading', { name: 'This paycheck', level: 2 })).toBeVisible();
+	const since = (await current.getAttribute('data-payday')) ?? '';
+	expect(since < todayNow()).toBe(true);
+	await expect(current).toContainText('Still to pay from it, up to and including');
+	// No set-asides, no left over and no downloads: what is left of this pay is the number on Home.
+	await expect(current.getByTestId('left')).toHaveCount(0);
+	await expect(current.getByTestId('set-asides')).toHaveCount(0);
+	await expect(current.getByTestId('downloads')).toHaveCount(0);
+	// Above the six paychecks.
+	const card = await box(current);
+	const first = await box(page.getByTestId('paycheck').first());
+	expect(card.y + card.height).toBeLessThanOrEqual(first.y);
+}
+
+test.describe('TSK-d525c4 TSK-e1b30a the Plan opens with "This paycheck" on a day that is not payday', () => {
+	test('with JavaScript', async ({ page }) => {
+		await expectThisPaycheck(page);
+	});
+
+	test.describe('without JavaScript', () => {
+		test.use({ javaScriptEnabled: false });
+		test('the same card, drawn by the server', async ({ page }) => {
+			await expectThisPaycheck(page);
+		});
 	});
 });
 

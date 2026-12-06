@@ -11,10 +11,10 @@
 
 	let { data, form }: PageProps = $props();
 
-	/** Every bill still open to "Paid early", across the six paychecks, for the box. */
+	/** Every bill still open to "Paid early", on "This paycheck" and the six paychecks, for the box. */
 	const payables = $derived<Payable[]>(
 		data.plan.state === 'ready'
-			? data.plan.paychecks.flatMap((p) =>
+			? [...(data.plan.current ? [data.plan.current] : []), ...data.plan.paychecks].flatMap((p) =>
 					p.covers
 						.filter((c) => c.canPay)
 						.map((c) => ({
@@ -99,6 +99,11 @@
 			{/snippet}
 		</Notice>
 	{:else}
+		{#if data.plan.current}
+			<div class="this-paycheck">
+				<PaycheckCard paycheck={data.plan.current} current marking onpay={openPay} />
+			</div>
+		{/if}
 		{#if data.plan.owed.length > 0}
 			<section class="owed" data-testid="owed-before" aria-labelledby="owed-title">
 				<h2 id="owed-title">Still owed from before</h2>
@@ -142,7 +147,8 @@
 		margin: 0 0 var(--space-6);
 	}
 
-	.owed {
+	.owed,
+	.this-paycheck {
 		margin: 0 0 var(--space-6);
 	}
 
