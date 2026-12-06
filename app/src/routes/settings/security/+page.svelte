@@ -187,7 +187,7 @@
 				confirm it is you.
 			</p>
 			<div class="actions">
-				<ConfirmItIsYou box={data.confirmBox} />
+				<ConfirmItIsYou box={data.confirmBox} modal={false} />
 			</div>
 		{/if}
 		{#if form && 'message' in form && form.message}
@@ -442,6 +442,8 @@
 			<Notice tone="danger" role="alert" id="email-problem"><p>{emailProblem}</p></Notice>
 		{/if}
 	</Modal>
+	<!-- The box itself, drawn once: outside any <p>, which cannot hold it, and still here once confirmed. -->
+	<ConfirmItIsYou box={data.confirmBox} trigger="none" confirmed={data.confirmed} />
 </main>
 
 <style>

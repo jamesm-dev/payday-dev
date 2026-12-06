@@ -48,8 +48,8 @@
 			</div>
 		{:else}
 			<p class="muted">
-				<ConfirmItIsYou box={data.confirmBox} trigger="link" /> first. It is asked for because the file
-				holds everything.
+				<ConfirmItIsYou box={data.confirmBox} trigger="link" modal={false} /> first. It is asked for because
+				the file holds everything.
 			</p>
 		{/if}
 	</section>
@@ -105,6 +105,8 @@
 			<Notice tone="danger" role="alert" id="restore-problem"><p>{problem}</p></Notice>
 		{/if}
 	</section>
+	<!-- The box itself, drawn once: outside any <p>, which cannot hold it, and still here once confirmed. -->
+	<ConfirmItIsYou box={data.confirmBox} trigger="none" confirmed={data.confirmed} />
 </main>
 
 <style>

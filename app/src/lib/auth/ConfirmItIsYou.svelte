@@ -1,7 +1,7 @@
 <script lang="ts">
 	import '#lib/styles/controls.css';
 	import { enhance } from '$app/forms';
-	import { goto, invalidateAll, pushState, replaceState } from '$app/navigation';
+	import { pushState, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { page } from '$app/state';
@@ -23,11 +23,19 @@
 	 * renders with the box open; a wrong password comes back to it as `?confirm=<code>`.
 	 *
 	 * A page may show several triggers but only one box: the others pass `modal={false}`.
+	 *
+	 * A trigger shown only until the person has confirmed goes away the moment they do, so it must not
+	 * draw the box: the open box would be taken off the page instead of closed, which crashes Safari
+	 * (WebKit). And a box inside a sentence's <p> is not valid HTML: the browser moves it out, and the
+	 * page's script then finds a page it did not draw. Such pages pass `modal={false}` to every
+	 * trigger and draw the box once with `trigger="none"`, outside any <p> and any `{#if}`, with
+	 * `confirmed` so it never opens once there is nothing left to confirm.
 	 */
 	let {
 		box,
 		trigger = 'button',
 		modal = true,
+		confirmed = false,
 		label = 'Confirm it is you',
 		id = 'confirm-it-is-you'
 	}: {
@@ -36,6 +44,8 @@
 		trigger?: 'button' | 'link' | 'none';
 		/** Whether this one draws the box. Exactly one on a page should. */
 		modal?: boolean;
+		/** This session has confirmed already: the box stays closed. */
+		confirmed?: boolean;
 		label?: string;
 		id?: string;
 	} = $props();
@@ -51,7 +61,8 @@
 
 	let dismissed = $state(false);
 	const open = $derived(
-		page.state.confirming === true || (!dismissed && page.url.searchParams.has('confirm'))
+		!confirmed &&
+			(page.state.confirming === true || (!dismissed && page.url.searchParams.has('confirm')))
 	);
 
 	let busy = $state(false);
@@ -80,16 +91,21 @@
 
 	const confirmAction = $derived(`${resolve('/settings/security')}?/confirm`);
 
+	/** A full load that replaces this page in the history, only ever within this site. */
+	function goOn(to: string) {
+		const url = new URL(to, window.location.href);
+		window.location.replace(url.origin === window.location.origin ? url.href : '/');
+	}
+
 	async function confirmWithDevice() {
 		busy = true;
 		typedProblem = '';
 		try {
 			await confirmWithPasskey();
-			await invalidateAll();
-			closeBox();
+			// This page again, now confirmed, as after a password (see the form below).
+			goOn(home);
 		} catch (error) {
 			typedProblem = error instanceof PasskeyError ? error.message : 'Something went wrong.';
-		} finally {
 			busy = false;
 		}
 	}
@@ -134,12 +150,13 @@
 					busy = true;
 					typedProblem = '';
 					return async ({ result }) => {
-						busy = false;
 						if (result.type === 'redirect') {
-							// Back to this page, now confirmed. Replacing the box's own history entry closes it.
-							// eslint-disable-next-line svelte/no-navigation-without-resolve -- the server's same-site path
-							await goto(result.location, { replaceState: true, invalidateAll: true });
+							// Back to this page, now confirmed, replacing the box's own history entry. A full
+							// load, as the sign-in page does: a client-side goto() here, with the box open,
+							// crashed WebKit (Safari). The button stays busy until the page is replaced.
+							goOn(result.location);
 						} else {
+							busy = false;
 							typedProblem =
 								result.type === 'failure' && typeof result.data?.message === 'string'
 									? result.data.message

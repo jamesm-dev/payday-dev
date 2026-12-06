@@ -44,7 +44,7 @@
 		</p>
 		{#if !data.confirmed}
 			<p class="muted">
-				<ConfirmItIsYou box={data.confirmBox} trigger="link" /> first.
+				<ConfirmItIsYou box={data.confirmBox} trigger="link" modal={false} /> first.
 			</p>
 		{/if}
 		<form method="POST" action="?/delete" data-leaves="delete">
@@ -68,6 +68,8 @@
 			<Notice tone="danger" role="alert" id="delete-problem"><p>{problem}</p></Notice>
 		{/if}
 	</section>
+	<!-- The box itself, drawn once: outside any <p>, which cannot hold it, and still here once confirmed. -->
+	<ConfirmItIsYou box={data.confirmBox} trigger="none" confirmed={data.confirmed} />
 </main>
 
 <style>
