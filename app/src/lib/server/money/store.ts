@@ -731,12 +731,39 @@ export async function listOverrides(
 export const SKIP_REFUSED_EARLY =
 	'This one is marked paid early. Tap Undo paid early on the plan first.';
 
+/** Why a date change or an Undo was refused while a whole early mark stands, in words ready to show. */
+export const MOVE_REFUSED_EARLY =
+	'This payment is marked paid early. Take that mark off first, then change its date.';
+
+/**
+ * Whether a standing whole early mark would stop counting if the payment's due date went from
+ * `currentDue` to `newDue`. A mark counts as early only when it was made before the due date; a mark
+ * made on or after the current due date is already a label and blocks nothing. A move to a date on or
+ * before the day the mark was made turns it into a label, and the paid bill then counts nowhere.
+ */
+async function moveWouldDropMark(
+	tx: Db,
+	ownerId: number,
+	item: Item,
+	originalDate: CalDate,
+	currentDue: CalDate,
+	newDue: CalDate
+): Promise<boolean> {
+	const settings = await getOwner(tx, ownerId);
+	const marks = await standingPaidMarks(tx, ownerId, [item], settings.timeZone);
+	return marks.some(
+		(m) => m.originalDate === originalDate && m.paidOn < currentDue && newDue <= m.paidOn
+	);
+}
+
 /**
  * Skips or changes one occurrence; doing it again for the same occurrence replaces the first. A skip
  * is refused (`ok: false`, `message` ready to show) while the occurrence has a standing paid-early
  * mark: the money has left the account, and a skip would make the engine ignore the mark and put it
  * back in the number (ADR-0009: too high). The owner takes the mark off first. A change is allowed.
  * The same holds for a skip, or a change of date, while parts stand on the occurrence (ADR-0034).
+ * A change of date is also refused when it would put the due date on or before the day a whole early
+ * mark was made (TSK-cbf998): the mark would turn into a label and the paid bill count nowhere.
  */
 export async function setOverride(
 	db: Db,
@@ -758,6 +785,19 @@ export async function setOverride(
 			const early = earlyPayments([item], overrides, marks);
 			if (early.some((e) => e.occurrence.originalDate === input.originalDate)) {
 				return { ok: false as const, message: SKIP_REFUSED_EARLY };
+			}
+		}
+		if (input.action === 'change') {
+			const held = (await listOverrides(tx, ownerId, [item])).find(
+				(o) => o.originalDate === input.originalDate
+			);
+			const currentDue = held?.action === 'change' && held.date ? held.date : input.originalDate;
+			const newDue = input.date ?? input.originalDate;
+			if (
+				newDue !== currentDue &&
+				(await moveWouldDropMark(tx, ownerId, item, input.originalDate, currentDue, newDue))
+			) {
+				return { ok: false as const, message: MOVE_REFUSED_EARLY };
 			}
 		}
 		// Parts stand on the payment as the whole mark does, so the payment may neither vanish nor
@@ -809,6 +849,9 @@ export async function removeOverride(
 			(o) => o.originalDate === originalDate
 		);
 		if (held?.action === 'change' && held.date && held.date !== originalDate) {
+			if (await moveWouldDropMark(tx, ownerId, item, originalDate, held.date, originalDate)) {
+				return { ok: false as const, message: MOVE_REFUSED_EARLY };
+			}
 			const [part] = await tx
 				.select({ id: paidPart.id })
 				.from(paidPart)

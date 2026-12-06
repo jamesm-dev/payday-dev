@@ -642,8 +642,8 @@ the four, runs here.
 **Goal.** A bill can be paid early in part and shows what is left, and whatever is not paid shows
 with that bill's next payment and stays held back by the number.
 
-**Epics.** [[Part Payments Carry Forward]] — 6 tasks, 18 points · [[AI Providers Spike]] — 2 tasks,
-5 points. 23 points.
+**Epics.** [[Part Payments Carry Forward]] — 7 tasks, 19 points · [[AI Providers Spike]] — 2 tasks,
+5 points. 24 points.
 
 **Exit criteria**
 - [ ] Paying 7,500 of a 15,000 bill early shows "7,500 left of 15,000" and lowers the number by 7,500 at once, on iPhone, Android and laptop, with and without JavaScript.

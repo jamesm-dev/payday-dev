@@ -63,3 +63,10 @@ now" and "only a label".
 >   would put it back in the number. Taking the mark off comes first.
 > - **Marks made before Phase 7** that were made before their due date count as early payments, the
 >   owner's choice; the live database had none.
+
+> [!note] Amended 2026-12-06, while Phase 14 was built
+> - **A date change or an Undo is refused** when it would put the payment's due date on or before
+>   the day it was marked paid early. The mark would then read as a label, and when the new date is
+>   on or before the balance's day the payment would count nowhere: the number would be too high by
+>   the whole bill until the next balance. Found by the Phase 14 data review; a change to a later
+>   date stays allowed. Taking the mark off comes first, as for a skip.

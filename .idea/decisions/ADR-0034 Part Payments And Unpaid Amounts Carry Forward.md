@@ -80,5 +80,5 @@ Two changes, made before any code, by the Phase 14 build plan:
   have several marks. That needs its "one mark per payment" index dropped, and the old code's
   "Paid early" relies on that index, so it would fail between the migration and the switch-over,
   which [[ADR-0015 Migrations Run At Deploy]] rules out.
-- **Old answers stay on their own line**, as the criterion of task `tsk-d69f36` says, rather than
+- **Old answers stay on their own line**, as the epic's criterion on old answers says, rather than
   moving into the next payment. The number they hold back is the same either way.
