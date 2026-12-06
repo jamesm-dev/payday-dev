@@ -56,6 +56,8 @@ to its next payment.
 | [[Choose How Often You Are Paid]] | 7 |
 | [[Early Payments Count Once]] | 7 |
 | [[Part Payments Carry Forward]] | 14 |
+| [[This Paycheck On The Plan]] | 14 |
+| [[Got My Pay Early]] | 14 |
 
 ## Open questions
 

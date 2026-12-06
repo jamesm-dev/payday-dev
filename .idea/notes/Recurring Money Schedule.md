@@ -1,7 +1,7 @@
 ---
 title: Recurring Money Schedule
 created: 2026-10-31
-updated: 2026-10-31
+updated: 2026-12-07
 tags: [idea, paycheck-and-bills]
 status: committed
 theme: Paycheck And Bills Out Of Sync
@@ -9,7 +9,7 @@ horizon: now
 impact: 4
 effort: 2
 confidence: 5
-epic: [Schedule Of Pay And Bills, Guided First Run Setup]
+epic: [Schedule Of Pay And Bills, Guided First Run Setup, Got My Pay Early]
 ---
 
 # Recurring Money Schedule

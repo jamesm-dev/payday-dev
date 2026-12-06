@@ -1,9 +1,9 @@
 ---
 title: AI Providers Spike
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-07
 tags: [epic, seeing-and-steering, spike]
-status: planned
+status: in-progress
 theme: Seeing And Steering The Money
 phase: 14
 sources: [AI Chat About The Budget, Money Insights]
@@ -21,7 +21,7 @@ any AI part is built. A spike: its exit is a decision, not a feature. Timeboxed 
 Each carries **points** and a permanent task reference id. Points come first because a block
 reference must be the last thing on the line. Write `1 pt`, and `N pts` for anything else. Assign the id once and never reassign it.
 
-- [ ] An amendment to [[ADR-0035 AI Uses Each Person's Own Key]], from each company's official docs, each fact with its source and the date read: how a key is sent, how to list the models a key can use, how to ask a question and whether the answer can stream, how a refused or exhausted key answers; and whether a function on Netlify's free plan waits long enough for a full answer or the answer must stream (3 pts) ^tsk-65e704
+- [x] An amendment to [[ADR-0035 AI Uses Each Person's Own Key]], from each company's official docs, each fact with its source and the date read: how a key is sent, how to list the models a key can use, how to ask a question and whether the answer can stream, how a refused or exhausted key answers; and whether a function on Netlify's free plan waits long enough for a full answer or the answer must stream — written as the amendment of 2026-12-06 to ADR-0035, each fact with its source and the date read, 2026-12-06 (3 pts) ^tsk-65e704
 - [ ] How the key is encrypted at rest with `node:crypto` (AES-256-GCM under `AI_KEY_SECRET`, a fresh nonce per key) written into the same amendment, and five questions about the fictional household from `pnpm seed` asked through at least one company with a key the owner provides, every amount in the answers checked (2 pts) ^tsk-94ed1c
 
 ## Approach

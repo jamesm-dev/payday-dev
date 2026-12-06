@@ -1,9 +1,9 @@
 ---
 title: Part Payments Carry Forward
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-07
 tags: [epic, paycheck-and-bills]
-status: planned
+status: done
 theme: Paycheck And Bills Out Of Sync
 phase: 14
 sources: [Pay Part Of A Bill]
@@ -23,13 +23,13 @@ before", and the safe-to-spend number holds it back in full
 Each carries **points** and a permanent task reference id. Points come first because a block
 reference must be the last thing on the line. Write `1 pt`, and `N pts` for anything else. Assign the id once and never reassign it.
 
-- [ ] "Paid early", wherever it is offered (the plan, the home screen's list, a loan), asks how much, starting at the full amount; a part leaves the rest on the payment, shown as "7,500 left of 15,000"; more than is left is refused in plain words; a second part may follow; without JavaScript too (3 pts) ^tsk-e6eba6
-- [ ] The part paid early comes off the number at once, until a newer balance, as a whole early payment does today, and the rest stays reserved for its due date; taking a part off puts it back (3 pts) ^tsk-817dfa
-- [ ] At the payday update, a payment due since the last one is answered paid, not paid, or paid part with an amount; what was not paid carries to the next payment of the same bill or loan, shown as "15,000 + 7,500 unpaid from before", and the number holds the whole of it back (5 pts) ^tsk-068ff0
-- [ ] A bill with no next payment, or a next payment after it ends, keeps its unpaid amount held back as still owed until a payday update says it was paid; answers given before this phase never carry, so nobody's number moves on the deploy (2 pts) ^tsk-d69f36
-- [ ] The paycheck list and its text, PDF and Word downloads show what is left and what carried, and their totals add up; backups keep every amount; a migration leaves every existing mark and answer as a whole payment or a plain miss (2 pts) ^tsk-89ee29
-- [ ] A date change, an Undo, an edit to how a bill repeats, or ending the bill, that would put a payment's due date on or before the day it was marked paid early, or remove that payment, is refused in plain words, as a skip is, so the number never counts a paid bill nowhere; found by the data review, a bug since Phase 7 ([[ADR-0020 Early Payments Count Until The Next Balance]], amended 2026-12-06) (1 pt) ^tsk-cbf998
-- [ ] Engine tests, hand-calculated first, for a part paid early then the rest paid, the rest not paid, two parts, a whole payment not paid, a carry across two paydays and a skipped payment, in all three pay rhythms; browser tests walk the owner's own 15,000 and 7,500 example at iPhone, Android and laptop sizes, with and without JavaScript (3 pts) ^tsk-08d8cd
+- [x] "Paid early", wherever it is offered (the plan, the home screen's list, a loan), asks how much, starting at the full amount; a part leaves the rest on the payment, shown as "7,500 left of 15,000"; more than is left is refused in plain words; a second part may follow; without JavaScript too — verified by parts.e2e.ts and slice-a.e2e.ts at iPhone, Android and laptop sizes, with and without JavaScript, and partMarks.test.ts, earlyParts.test.ts, HomeNumber.test.ts and PaycheckCard.test.ts, 2026-12-07 (3 pts) ^tsk-e6eba6
+- [x] The part paid early comes off the number at once, until a newer balance, as a whole early payment does today, and the rest stays reserved for its due date; taking a part off puts it back — verified by safeToSpend.parts.test.ts, earlyParts.test.ts, plan.parts.test.ts and parts.e2e.ts, 2026-12-07 (3 pts) ^tsk-817dfa
+- [x] At the payday update, a payment due since the last one is answered paid, not paid, or paid part with an amount; what was not paid carries to the next payment of the same bill or loan, shown as "15,000 + 7,500 unpaid from before", and the number holds the whole of it back — verified by carry.test.ts, carry.paidLater.test.ts, checkin.parts.test.ts, checkinParts.test.ts, loans.parts.test.ts and parts.e2e.ts, including a balance entered for an earlier day, 2026-12-07 (5 pts) ^tsk-068ff0
+- [x] A bill with no next payment, or a next payment after it ends, keeps its unpaid amount held back as still owed until a payday update says it was paid; answers given before this phase never carry, so nobody's number moves on the deploy — verified by carry.test.ts, checkin.parts.test.ts, checkinParts.test.ts and checkin.test.ts (answers given before this phase never carry), 2026-12-07 (2 pts) ^tsk-d69f36
+- [x] The paycheck list and its text, PDF and Word downloads show what is left and what carried, and their totals add up; backups keep every amount; a migration leaves every existing mark and answer as a whole payment or a plain miss — verified by paycheckListParts.test.ts (the text, PDF and Word downloads print the same lines and add up), partBackup.test.ts, partPaymentsMigration.test.ts and backup.e2e.ts, 2026-12-07 (2 pts) ^tsk-89ee29
+- [x] A date change, an Undo, an edit to how a bill repeats, or ending the bill, that would put a payment's due date on or before the day it was marked paid early, or remove that payment, is refused in plain words, as a skip is, so the number never counts a paid bill nowhere; found by the data review, a bug since Phase 7 ([[ADR-0020 Early Payments Count Until The Next Balance]], amended 2026-12-06) — verified by refusals.test.ts, earlyMoves.test.ts and markLockOrder.test.ts, 2026-12-07 (1 pt) ^tsk-cbf998
+- [x] Engine tests, hand-calculated first, for a part paid early then the rest paid, the rest not paid, two parts, a whole payment not paid, a carry across two paydays and a skipped payment, in all three pay rhythms; browser tests walk the owner's own 15,000 and 7,500 example at iPhone, Android and laptop sizes, with and without JavaScript — verified by carry.test.ts, carry.rhythm.test.ts (all three pay rhythms), safeToSpend.parts.test.ts and loans.parts.test.ts, hand-calculated first, and parts.e2e.ts walking the owner's 15,000 and 7,500 example at iPhone, Android and laptop sizes, with and without JavaScript, 2026-12-07 (3 pts) ^tsk-08d8cd
 
 ## Approach
 

@@ -1,7 +1,7 @@
 ---
 title: Paycheck Period Budgeting
 created: 2026-10-31
-updated: 2026-10-31
+updated: 2026-12-07
 tags: [idea, paycheck-and-bills]
 status: committed
 theme: Paycheck And Bills Out Of Sync
@@ -9,7 +9,7 @@ horizon: now
 impact: 5
 effort: 3
 confidence: 5
-epic: [Paycheck Plan View]
+epic: [Paycheck Plan View, This Paycheck On The Plan]
 ---
 
 # Paycheck Period Budgeting

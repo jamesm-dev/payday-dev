@@ -1,7 +1,7 @@
 ---
 title: INDEX
 created: 2026-10-31
-updated: 2026-12-06
+updated: 2026-12-07
 tags: [moc]
 status: active
 ---
@@ -39,9 +39,9 @@ status: active
 | Idea | Epics | Phase |
 |---|---|---|
 | [[Safe To Spend Number]] | [[Paycheck Periods And Safe To Spend]], [[Private Single User Access]], [[Guided First Run Setup]]; carried by [[Walking Skeleton Deployed]], [[Installable App Shell]], [[Backups And Restore Drill]] (cut); in Phase 6 by [[Backup Download And Restore]], [[Postgres On Supabase]], [[Sign-In State In The Database]], [[Deploy On Netlify]] | 1, 6 |
-| [[Recurring Money Schedule]] | [[Schedule Of Pay And Bills]], [[Guided First Run Setup]] | 1 |
-| [[Paycheck Period Budgeting]] | [[Paycheck Plan View]] | 2 |
-| [[Payday Check-In]] | [[Payday Check-In Flow]], [[Payday Reminder]] (cut), [[Expenses At Check-In]], [[Deploy On Netlify]] | 2, 5, 6 |
+| [[Recurring Money Schedule]] | [[Schedule Of Pay And Bills]], [[Guided First Run Setup]], [[Got My Pay Early]] | 1, 14 |
+| [[Paycheck Period Budgeting]] | [[Paycheck Plan View]], [[This Paycheck On The Plan]] | 2, 14 |
+| [[Payday Check-In]] | [[Payday Check-In Flow]], [[Payday Reminder]] (cut), [[Expenses At Check-In]], [[Deploy On Netlify]], [[Got My Pay Early]] | 2, 5, 6, 14 |
 | [[Loan Ledger With Debt Free Date]] | [[Loan Ledger]], [[Debt Free Date Projection]], [[Loan Balances At Check-In]] | 3 |
 | [[Handwritten Paycheck List]] | [[Paid Optional And Grouped Bills]], [[Paycheck List Export]] | 4 |
 | [[Five Second Quick Add]] | [[Daily Expense Log]], [[Expenses At Check-In]] | 5 |
@@ -76,15 +76,16 @@ status: active
 | 10 | verified | Live since deploy 6afa007f, Lighthouse SEO 100 live; its sign-up button live with Phase 9 since deploy 6afa417b |
 | 11 | verified | Built and verified 2026-11-16 on `phase-11-offline` (ADR-0029); left: a real iPhone with no signal |
 | 12 | verified | Live switched off since deploy 6afa417b; left: the owner turns it on and signs in |
-| 13 | planned | Added 2026-12-06; built with `/work-on` on `email-first-signin`, every test passing; `/setup` ticks its criteria |
-| 14 | planned | Shaped 2026-12-06: part payments, and the AI providers spike |
+| 13 | verified | Verified 2026-12-07 on `email-first-signin`, pull request #13 open; left: the owner signs in on the live site through the email step |
+| 14 | in-progress | [[Part Payments Carry Forward]] done on `phase-14-part-payments`, 2026-12-07; added the same day: [[This Paycheck On The Plan]] and [[Got My Pay Early]]; left: those two, the spike's real call, which needs a working AI key, and no live number moving at the deploy |
 | 15 | planned | Shaped 2026-12-06: tags and savings goals |
 | 16 | planned | Shaped 2026-12-06: the Analytics page and the loans' progress |
 | 17 | planned | Shaped 2026-12-06: each person's own AI key, the tips and the chat |
 
 Epics in progress: [[Walking Skeleton Deployed]], [[Installable App Shell]],
 [[Private Single User Access]], [[Guided First Run Setup]], [[Paycheck List Export]],
-[[Deploy On Netlify]]. Cut on 2026-11-02 by the move to Netlify:
+[[Deploy On Netlify]], [[Start With The Email]] (its last task at release), [[AI Providers Spike]] (its
+real call waits for a key). Cut on 2026-11-02 by the move to Netlify:
 [[Backups And Restore Drill]], [[Payday Reminder]]; cut on 2026-11-16 for email sign-up:
 [[Sign In With Google]]; cut on 2026-12-06, the day they were written, for each person's own AI
 key: [[Gemini Free Allowance Spike]], [[Chat Privacy And Limits]]. Done: [[Schedule Of Pay And Bills]],
@@ -95,9 +96,8 @@ key: [[Gemini Free Allowance Spike]], [[Chat Privacy And Limits]]. Done: [[Sched
 [[Public Home Page]], [[Paydays From Any Pay Rhythm]], [[Choose How Often You Are Paid]],
 [[Early Payments Count Once]], [[Product Landing Page]], [[Every Budget Has Its Owner]],
 [[Sign Up With Email And Password]], [[Your Account And Your Data]],
-[[Offline Number And Expenses]]. Built and switched off, waiting for the owner: [[Continue With Google]].
-Planned: [[Start With The Email]], [[Part Payments Carry Forward]], [[AI Providers Spike]],
-[[Tag Bills And Expenses]], [[Savings Goals And Deposits]], [[Analytics And Where The Money Goes]],
+[[Offline Number And Expenses]], [[Part Payments Carry Forward]]. Built and switched off, waiting for the owner: [[Continue With Google]].
+Planned: [[This Paycheck On The Plan]], [[Got My Pay Early]], [[Tag Bills And Expenses]], [[Savings Goals And Deposits]], [[Analytics And Where The Money Goes]],
 [[Loan Progress Charts]], [[Your Own AI Key]], [[Insights From Your Own Numbers]],
 [[Ask Payday Chat]].
 

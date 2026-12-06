@@ -1,7 +1,7 @@
 ---
 title: Payday Check-In
 created: 2026-10-31
-updated: 2026-11-02
+updated: 2026-12-07
 tags: [idea, tracking]
 status: committed
 theme: Tracking Without Willpower
@@ -9,7 +9,7 @@ horizon: now
 impact: 5
 effort: 2
 confidence: 3
-epic: [Payday Check-In Flow, Payday Reminder, Expenses At Check-In, Deploy On Netlify]
+epic: [Payday Check-In Flow, Payday Reminder, Expenses At Check-In, Deploy On Netlify, Got My Pay Early]
 ---
 
 # Payday Check-In

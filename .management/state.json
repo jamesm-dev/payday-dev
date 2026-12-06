@@ -1,5 +1,5 @@
 {
-	"generatedAt": "2026-11-16T00:24:22Z",
+	"generatedAt": "2026-12-06T18:42:20Z",
 	"project": {
 		"name": "Payday",
 		"description": "What is safe to spend until payday, and when the loans end.",
@@ -395,7 +395,7 @@
 			"name": "Works without signal",
 			"goal": "With no signal, the installed app shows the last number and plan, clearly dated, and an expense logged offline reaches the site exactly once when the signal returns.",
 			"demo": "\"In the supermarket with no signal I still saw my number and logged the groceries. Back home, it was on my laptop too, once.\"",
-			"status": "planned",
+			"status": "verified",
 			"exitCriteria": [
 				{
 					"text": "With the network off, the home screen shows the last number and plan marked \"Offline: from <day and time>\", in a browser test. — people-offline.e2e.ts on iPhone and laptop, 2026-11-16",
@@ -460,6 +460,170 @@
 			],
 			"nonGoals": [
 				"Linking by matching email, other providers (Apple, Facebook), a sign-up that skips the account limit, checking emails, email reset, and turning it on (the owner's step, at release)."
+			]
+		},
+		{
+			"n": 13,
+			"name": "Start with the email",
+			"goal": "Everyone, new or returning, comes in through one page that asks for the email first and then shows the right next step; the owner's own phone opens at the password.",
+			"demo": "\"I typed my email and Payday asked for my password. My friend typed theirs and was asked to choose one. Next morning my phone went straight to the password.\"",
+			"status": "verified",
+			"exitCriteria": [
+				{
+					"text": "An email with an account goes on to the password, and one without to a new password that creates the account with recovery codes and guided setup, on iPhone, Android and laptop, with and without JavaScript. — signin-email.e2e.ts, people-signin-email.e2e.ts and people-signup.e2e.ts, 2026-12-06",
+					"done": true
+				},
+				{
+					"text": "One address checking many emails is slowed after 10 in 10 minutes and refused past 30 in an hour, and the password step says nothing new about which emails have accounts, in tests. — emailCheck.test.ts and the sign-in page's +page.server.test.ts, 2026-12-06",
+					"done": true
+				},
+				{
+					"text": "A checked or remembered email stays in its box, locked, with an edit icon inside it that forgets the email and unlocks the box; a device that signed in opens there, at the password, in a browser test. — signin-email.e2e.ts and rememberedEmail.test.ts, 2026-12-06",
+					"done": true
+				},
+				{
+					"text": "Every way in that works today still works: the device's PIN, fingerprint or face, a recovery code, Google while it is on, and the setup code on an empty site. — auth.e2e.ts and auth.setup.ts (a virtual passkey, the setup code), password.e2e.ts (a recovery code), people-google.e2e.ts and people-signin-email.e2e.ts, 2026-12-06",
+					"done": true
+				},
+				{
+					"text": "At release, the owner signs in on the live site through the email step.",
+					"done": false
+				}
+			],
+			"nonGoals": [
+				"Email checks, password reset by email, magic links, a site-wide ceiling on email checks, and any change to the account limit."
+			]
+		},
+		{
+			"n": 14,
+			"name": "Pay part of a bill",
+			"goal": "A bill can be paid early in part and shows what is left, and whatever is not paid shows with that bill's next payment and stays held back by the number.",
+			"demo": "\"I paid half my electric bill early: it says 7,500 left. I could not pay the rest, and my next electric bill shows 15,000 plus 7,500 from before.\"",
+			"status": "in-progress",
+			"exitCriteria": [
+				{
+					"text": "Paying 7,500 of a 15,000 bill early shows \"7,500 left of 15,000\" and lowers the number by 7,500 at once, on iPhone, Android and laptop, with and without JavaScript. — parts.e2e.ts at all three sizes, with and without JavaScript, 2026-12-07",
+					"done": true
+				},
+				{
+					"text": "A payday update that answers the rest not paid shows the bill's next payment as \"15,000 + 7,500 unpaid from before\", and the number holds the 7,500 back once, never twice, in engine and browser tests. — carry.test.ts, checkin.parts.test.ts, checkinParts.test.ts and parts.e2e.ts, 2026-12-07",
+					"done": true
+				},
+				{
+					"text": "With no part payments and no new answers, every existing engine test's number is unchanged, and no live number moves on the deploy. — engine half met 2026-12-07: no test under `domain/` changed, and partPaymentsMigration.test.ts keeps every number; the live half waits for the deploy",
+					"done": false
+				},
+				{
+					"text": "The paycheck list and its three downloads show what is left and what carried, and add up. — paycheckListParts.test.ts: the list and its text, PDF and Word files print the same lines and add up, 2026-12-07",
+					"done": true
+				},
+				{
+					"text": "A written decision says how Payday calls Gemini, OpenAI and Claude with a person's key, with a real call's answers checked. — the decision is written (ADR-0035, amended 2026-12-06); the real call waits for a working AI key",
+					"done": false
+				}
+			],
+			"nonGoals": [
+				"Late fees or interest on what was not paid (the loan's balance stays the truth), and an \"I will not pay this\" answer for a bill given up on."
+			]
+		},
+		{
+			"n": 15,
+			"name": "Tags and goals",
+			"goal": "Every bill and expense can say what it was for, and a person can save toward goals, with each deposit taken off the number at once and never past it.",
+			"demo": "\"I tagged my bills in a minute. I made a goal for a ₱20,000 phone, put ₱2,000 in, and my number went down by ₱2,000; it says ₱18,000 to go.\"",
+			"status": "planned",
+			"exitCriteria": [
+				{
+					"text": "A bill and an expense are tagged from the starter list and from a tag the person made, with and without JavaScript, and an expense logged with no signal keeps its tag.",
+					"done": false
+				},
+				{
+					"text": "Logging an expense is still one screen, no slower than before.",
+					"done": false
+				},
+				{
+					"text": "Goals sits after Loans in the menu, and every menu label reads in full at 375 px wide.",
+					"done": false
+				},
+				{
+					"text": "Putting money into a goal lowers the number at once; a deposit bigger than the number is refused and saves nothing; the payday update counts deposits as moved to savings, not spent.",
+					"done": false
+				},
+				{
+					"text": "Tags, goals and their entries survive a backup and restore, and go when the account is deleted.",
+					"done": false
+				},
+				{
+					"text": "The home screen's JavaScript stays within 60 KB.",
+					"done": false
+				}
+			],
+			"nonGoals": [
+				"Several tags per item, limits or alerts per tag, goals shared between people, and goal money kept in the main account."
+			]
+		},
+		{
+			"n": 16,
+			"name": "Where the money goes",
+			"goal": "An Analytics page, after Goals, shows where the money went each month and each loan falling toward the debt-free date, as simple pictures with the numbers in words.",
+			"demo": "\"This month a third went to bills, a quarter to loans, and food was the biggest tag. My card is 40% paid off, and the line ends in August 2028.\"",
+			"status": "planned",
+			"exitCriteria": [
+				{
+					"text": "For this month and the five before, the page shows bills, loan payments, expenses and savings, and spending by tag, biggest first, matching hand-calculated engine tests.",
+					"done": false
+				},
+				{
+					"text": "Each loan's progress and the total owed over time end at the same debt-free date the Loans page shows.",
+					"done": false
+				},
+				{
+					"text": "Every chart works without JavaScript, reads at 375 px wide in light and dark, and has its numbers in words; Lighthouse accessibility 100.",
+					"done": false
+				},
+				{
+					"text": "With five years of data the page's server time stays within 150 ms at p95, and the home screen's JavaScript does not grow.",
+					"done": false
+				}
+			],
+			"nonGoals": [
+				"A chart library, exports of the charts, comparisons with other people, and bank data."
+			]
+		},
+		{
+			"n": 17,
+			"name": "Your own AI",
+			"goal": "A person who adds their own Gemini, OpenAI or Claude key gets tips on the Analytics page and a chat about their budget from the model they chose; anyone else sees a note saying a key is needed.",
+			"demo": "\"I pasted my Gemini key and picked a model. Analytics now says paying ₱500 more a paycheck on my card ends it five months sooner. I asked the chat if I can afford a trip in March; it walked through my numbers.\"",
+			"status": "planned",
+			"exitCriteria": [
+				{
+					"text": "In Settings › AI a key from each of the three companies is checked, a model picked, and the key never appears again except its last four characters: not in a page, a backup, a log or an error.",
+					"done": false
+				},
+				{
+					"text": "Without a key, the tips section and the chat show the note and the link to Settings › AI.",
+					"done": false
+				},
+				{
+					"text": "The tips are worded from figures that match hand-calculated engine tests, and name the company and model.",
+					"done": false
+				},
+				{
+					"text": "The chat opens over every signed-in page, works as `/chat` without JavaScript, and adds at most 1 KB to the home screen's JavaScript.",
+					"done": false
+				},
+				{
+					"text": "Nothing sent to an AI holds the person's email, sign-in details, key or anyone else's data, in tests.",
+					"done": false
+				},
+				{
+					"text": "At release: the owner sets `AI_KEY_SECRET`, adds their own key, and gets tips and an answer on the live site.",
+					"done": false
+				}
+			],
+			"nonGoals": [
+				"A shared key for people without one, a model on another service or the person's own server, an AI that changes anything, and storing any conversation."
 			]
 		}
 	],
@@ -1827,6 +1991,14 @@
 					"done": true,
 					"priority": "high",
 					"points": 1
+				},
+				{
+					"id": "TSK-37D755",
+					"text": "Every account has an email: the sign-in form and the first registration require one, a blank email is refused in plain words and signs nobody in, and the \"leave it empty\" line is gone (the owner's request, 2026-11-16; [[ADR-0026 Email And Password Sign-Up For Now]], amended)",
+					"description": "verified by account.test.ts (registration needs an email), signin/+page.server.test.ts (a blank email is refused before anything is counted), owner-email.e2e.ts, and every browser test now signing the owner in with an email; an email typed before the page starts is no longer wiped, 2026-11-16",
+					"done": true,
+					"priority": "normal",
+					"points": 2
 				}
 			]
 		},
@@ -2098,6 +2270,582 @@
 					"points": 1
 				}
 			]
+		},
+		{
+			"title": "Start With The Email",
+			"phase": 13,
+			"status": "in-progress",
+			"theme": "Many People And Any Device",
+			"sources": [
+				"Email First Sign-In"
+			],
+			"tasks": [
+				{
+					"id": "TSK-B04B9C",
+					"text": "The email step: `/signin` asks only for the email; an email with an account goes on to the password step and one without to \"new password\" and \"type it again\"; a blank or malformed email is refused in plain words; every step works as a plain form post without JavaScript and keeps what was typed; pressing Enter in any box submits that step, never the edit icon",
+					"description": "verified by signin-email.e2e.ts, people-signin-email.e2e.ts and people-signup.e2e.ts with and without JavaScript, and the sign-in page's +page.server.test.ts, 2026-12-06",
+					"done": true,
+					"priority": "normal",
+					"points": 5
+				},
+				{
+					"id": "TSK-E90CC7",
+					"text": "Email checks are limited per address (IPv6 by /48) in the database: each check waits after 10 in 10 minutes and is refused in plain words past 30 in an hour, and a check that ends in a sign-in or a new account gives its place back; a password posted for an email with no account still gets \"That email or password is not right\" after the dummy hash",
+					"description": "verified by emailCheck.test.ts, the sign-in page's +page.server.test.ts and people-signin-email.e2e.ts, 2026-12-06",
+					"done": true,
+					"priority": "normal",
+					"points": 3
+				},
+				{
+					"id": "TSK-87EF96",
+					"text": "The new-password step signs up by the same path as today: the 100-account cap, the sign-up limits, a taken email, recovery codes shown once, the device offer (which asks only for ES256 or RS256 keys and only for this device's own authenticator, so Windows 10's Windows Hello offers the PIN instead of a security key, found by the owner 2026-12-06; a computer with no built-in PIN, fingerprint or face can no longer add a passkey from a phone or a USB key, as the button's words already say), then guided setup; sign-up being full is said at the email step; on a site with no accounts it also asks for the setup code",
+					"description": "verified by people-signin-email.e2e.ts, the sign-in page's +page.server.test.ts and webauthn.test.ts, 2026-12-06",
+					"done": true,
+					"priority": "normal",
+					"points": 3
+				},
+				{
+					"id": "TSK-C34F6F",
+					"text": "After any sign-in or new account the device remembers the email in a cookie holding only the email (HttpOnly, Secure, SameSite=Lax, one year); `/signin` then opens at the password step showing it; opening there looks nothing up; deleting the account forgets it. A checked or remembered email stays in its box, locked (read-only), with an edit icon inside the box on its right, named \"Change email\" for screen readers, that forgets the remembered email and unlocks the box with the email kept, without JavaScript too",
+					"description": "verified by rememberedEmail.test.ts, the sign-in page's +page.server.test.ts and signin-email.e2e.ts, with and without JavaScript, 2026-12-06",
+					"done": true,
+					"priority": "normal",
+					"points": 3
+				},
+				{
+					"id": "TSK-CA957B",
+					"text": "The device's PIN, fingerprint or face, \"Continue with Google\" while it is on, and \"Forgot your password? Use a recovery code\" work from the new steps; `/signin/new` and the product page's \"Create a free account\" open the same email-first page",
+					"description": "verified by signin-email.e2e.ts, landing.e2e.ts, Landing.test.ts and the sign-in page's +page.server.test.ts, 2026-12-06",
+					"done": true,
+					"priority": "normal",
+					"points": 2
+				},
+				{
+					"id": "TSK-BCFEC7",
+					"text": "The privacy notice says the device remembers the email after a sign-in, and how to make it forget",
+					"description": "verified by the privacy page's +page.server.test.ts, 2026-12-06",
+					"done": true,
+					"priority": "normal",
+					"points": 1
+				},
+				{
+					"id": "TSK-620E05",
+					"text": "Every browser test that signs in goes through the two steps; the flow passes on iPhone, Android and laptop, with and without JavaScript; the password step carries the email as `autocomplete=\"username\"` so a password manager fills it",
+					"description": "verified by signin-email.e2e.ts and people-signin-email.e2e.ts on iPhone, Android and laptop, with and without JavaScript, and by every browser test signing in through the two steps (719 passing), 2026-12-06",
+					"done": true,
+					"priority": "normal",
+					"points": 3
+				},
+				{
+					"id": "TSK-019607",
+					"text": "Recovery codes can be saved wherever they are shown (after sign-up, after a Google newcomer, new codes in Settings › Security): tapping any code copies the whole set, with \"Copied all N codes\" said aloud; a plain \"Download as a text file\" link under the page's continue button (under the codes in Settings) saves a dated file that says what they are and that each works once; without JavaScript the codes stay as selectable text (the owner's request and design, 2026-12-06)",
+					"description": "verified by people-recovery-codes.e2e.ts and recoveryText.test.ts, 2026-12-06",
+					"done": true,
+					"priority": "normal",
+					"points": 2
+				},
+				{
+					"id": "TSK-C258D9",
+					"text": "At release: the owner signs in on the live site through the email step, and the next visit opens at the password",
+					"description": "",
+					"done": false,
+					"priority": "normal",
+					"points": 1
+				}
+			]
+		},
+		{
+			"title": "AI Providers Spike",
+			"phase": 14,
+			"status": "in-progress",
+			"theme": "Seeing And Steering The Money",
+			"sources": [
+				"AI Chat About The Budget",
+				"Money Insights"
+			],
+			"tasks": [
+				{
+					"id": "TSK-65E704",
+					"text": "An amendment to [[ADR-0035 AI Uses Each Person's Own Key]], from each company's official docs, each fact with its source and the date read: how a key is sent, how to list the models a key can use, how to ask a question and whether the answer can stream, how a refused or exhausted key answers; and whether a function on Netlify's free plan waits long enough for a full answer or the answer must stream — written as the amendment of 2026-12-06 to ADR-0035, each fact with its source and the date read, 2026-12-06",
+					"description": "",
+					"done": true,
+					"priority": "high",
+					"points": 3
+				},
+				{
+					"id": "TSK-94ED1C",
+					"text": "How the key is encrypted at rest with `node:crypto` (AES-256-GCM under `AI_KEY_SECRET`, a fresh nonce per key) written into the same amendment, and five questions about the fictional household from `pnpm seed` asked through at least one company with a key the owner provides, every amount in the answers checked",
+					"description": "",
+					"done": false,
+					"priority": "high",
+					"points": 2
+				}
+			]
+		},
+		{
+			"title": "Part Payments Carry Forward",
+			"phase": 14,
+			"status": "done",
+			"theme": "Paycheck And Bills Out Of Sync",
+			"sources": [
+				"Pay Part Of A Bill"
+			],
+			"tasks": [
+				{
+					"id": "TSK-E6EBA6",
+					"text": "\"Paid early\", wherever it is offered (the plan, the home screen's list, a loan), asks how much, starting at the full amount; a part leaves the rest on the payment, shown as \"7,500 left of 15,000\"; more than is left is refused in plain words; a second part may follow; without JavaScript too",
+					"description": "verified by parts.e2e.ts and slice-a.e2e.ts at iPhone, Android and laptop sizes, with and without JavaScript, and partMarks.test.ts, earlyParts.test.ts, HomeNumber.test.ts and PaycheckCard.test.ts, 2026-12-07",
+					"done": true,
+					"priority": "high",
+					"points": 3
+				},
+				{
+					"id": "TSK-817DFA",
+					"text": "The part paid early comes off the number at once, until a newer balance, as a whole early payment does today, and the rest stays reserved for its due date; taking a part off puts it back",
+					"description": "verified by safeToSpend.parts.test.ts, earlyParts.test.ts, plan.parts.test.ts and parts.e2e.ts, 2026-12-07",
+					"done": true,
+					"priority": "high",
+					"points": 3
+				},
+				{
+					"id": "TSK-068FF0",
+					"text": "At the payday update, a payment due since the last one is answered paid, not paid, or paid part with an amount; what was not paid carries to the next payment of the same bill or loan, shown as \"15,000 + 7,500 unpaid from before\", and the number holds the whole of it back",
+					"description": "verified by carry.test.ts, carry.paidLater.test.ts, checkin.parts.test.ts, checkinParts.test.ts, loans.parts.test.ts and parts.e2e.ts, including a balance entered for an earlier day, 2026-12-07",
+					"done": true,
+					"priority": "high",
+					"points": 5
+				},
+				{
+					"id": "TSK-D69F36",
+					"text": "A bill with no next payment, or a next payment after it ends, keeps its unpaid amount held back as still owed until a payday update says it was paid; answers given before this phase never carry, so nobody's number moves on the deploy",
+					"description": "verified by carry.test.ts, checkin.parts.test.ts, checkinParts.test.ts and checkin.test.ts (answers given before this phase never carry), 2026-12-07",
+					"done": true,
+					"priority": "high",
+					"points": 2
+				},
+				{
+					"id": "TSK-89EE29",
+					"text": "The paycheck list and its text, PDF and Word downloads show what is left and what carried, and their totals add up; backups keep every amount; a migration leaves every existing mark and answer as a whole payment or a plain miss",
+					"description": "verified by paycheckListParts.test.ts (the text, PDF and Word downloads print the same lines and add up), partBackup.test.ts, partPaymentsMigration.test.ts and backup.e2e.ts, 2026-12-07",
+					"done": true,
+					"priority": "high",
+					"points": 2
+				},
+				{
+					"id": "TSK-CBF998",
+					"text": "A date change, an Undo, an edit to how a bill repeats, or ending the bill, that would put a payment's due date on or before the day it was marked paid early, or remove that payment, is refused in plain words, as a skip is, so the number never counts a paid bill nowhere; found by the data review, a bug since Phase 7 ([[ADR-0020 Early Payments Count Until The Next Balance]], amended 2026-12-06)",
+					"description": "verified by refusals.test.ts, earlyMoves.test.ts and markLockOrder.test.ts, 2026-12-07",
+					"done": true,
+					"priority": "high",
+					"points": 1
+				},
+				{
+					"id": "TSK-08D8CD",
+					"text": "Engine tests, hand-calculated first, for a part paid early then the rest paid, the rest not paid, two parts, a whole payment not paid, a carry across two paydays and a skipped payment, in all three pay rhythms; browser tests walk the owner's own 15,000 and 7,500 example at iPhone, Android and laptop sizes, with and without JavaScript",
+					"description": "verified by carry.test.ts, carry.rhythm.test.ts (all three pay rhythms), safeToSpend.parts.test.ts and loans.parts.test.ts, hand-calculated first, and parts.e2e.ts walking the owner's 15,000 and 7,500 example at iPhone, Android and laptop sizes, with and without JavaScript, 2026-12-07",
+					"done": true,
+					"priority": "high",
+					"points": 3
+				}
+			]
+		},
+		{
+			"title": "Savings Goals And Deposits",
+			"phase": 15,
+			"status": "planned",
+			"theme": "Seeing And Steering The Money",
+			"sources": [
+				"Savings Goals"
+			],
+			"tasks": [
+				{
+					"id": "TSK-9C6982",
+					"text": "A Goals page after Loans in the menu, on the laptop's sidebar and the phone's tab bar, every label readable at 375 px wide: add a goal with a name, a target amount and an optional date; edit it, mark it reached, and remove it",
+					"description": "",
+					"done": false,
+					"priority": "normal",
+					"points": 3
+				},
+				{
+					"id": "TSK-F32499",
+					"text": "Each goal shows what is saved, the target and how much more is needed, with a progress ring drawn as SVG that works without JavaScript and in light and dark; with a date, how much per paycheck reaches it on time",
+					"description": "",
+					"done": false,
+					"priority": "normal",
+					"points": 3
+				},
+				{
+					"id": "TSK-63F12E",
+					"text": "Putting money into a goal lowers the safe-to-spend number at once and counts until a newer balance, as a logged expense does; the home screen says how much went to goals since the balance; a deposit bigger than the number, or any deposit while the number is zero or below, is refused in plain words and saves nothing, checked under the owner lock",
+					"description": "",
+					"done": false,
+					"priority": "normal",
+					"points": 5
+				},
+				{
+					"id": "TSK-709934",
+					"text": "Taking money back out lowers what the goal has saved and leaves the number alone; a deposit removed while it still counts gives its amount back to the number",
+					"description": "",
+					"done": false,
+					"priority": "normal",
+					"points": 2
+				},
+				{
+					"id": "TSK-373283",
+					"text": "The payday update counts deposits since the last balance as moved to savings, not as spending, in its comparison of logged with spent",
+					"description": "",
+					"done": false,
+					"priority": "normal",
+					"points": 3
+				},
+				{
+					"id": "TSK-5DFFDE",
+					"text": "A migration adds goals and their entries; both go in the backup and come back on restore; deleting the account removes them; every query is scoped to the person",
+					"description": "",
+					"done": false,
+					"priority": "normal",
+					"points": 2
+				},
+				{
+					"id": "TSK-D81D7F",
+					"text": "Engine tests prove a deposit counts once, until the next balance, in all three pay rhythms; browser tests add a goal, put money in, and are refused when it is too much, at iPhone, Android and laptop sizes, with and without JavaScript",
+					"description": "",
+					"done": false,
+					"priority": "normal",
+					"points": 3
+				}
+			]
+		},
+		{
+			"title": "Tag Bills And Expenses",
+			"phase": 15,
+			"status": "planned",
+			"theme": "Seeing And Steering The Money",
+			"sources": [
+				"Spending Tags"
+			],
+			"tasks": [
+				{
+					"id": "TSK-2D61FD",
+					"text": "Each person has a starter list of tags (General, Food, Home, Transport, Health, Business, Travel, Family, Fun) and can add, rename and remove tags in Settings › Tags; names are unique per person ignoring case, at most 30 characters; removing a tag leaves its bills and expenses untagged",
+					"description": "",
+					"done": false,
+					"priority": "normal",
+					"points": 3
+				},
+				{
+					"id": "TSK-0F7EB8",
+					"text": "A bill on the Bills page, and an expense when added or edited, can be given one tag or none, without JavaScript too; income and loan payments take no tag; a migration leaves every existing bill and expense untagged",
+					"description": "",
+					"done": false,
+					"priority": "normal",
+					"points": 3
+				},
+				{
+					"id": "TSK-7F2E98",
+					"text": "Logging an expense stays one screen and no slower: the tag is optional and starts at the one used last; an expense logged with no signal carries its tag when sent, and one queued by an older build still arrives, untagged",
+					"description": "",
+					"done": false,
+					"priority": "normal",
+					"points": 3
+				},
+				{
+					"id": "TSK-F98326",
+					"text": "Tags and each item's tag go in the backup, as a new backup version, and come back on restore; an older backup restores untagged; deleting the account removes the person's tags; every query is scoped to the person",
+					"description": "",
+					"done": false,
+					"priority": "normal",
+					"points": 2
+				},
+				{
+					"id": "TSK-66F65D",
+					"text": "Browser tests tag a bill and an expense, rename a tag and remove one, at iPhone, Android and laptop sizes, with and without JavaScript",
+					"description": "",
+					"done": false,
+					"priority": "normal",
+					"points": 2
+				}
+			]
+		},
+		{
+			"title": "Analytics And Where The Money Goes",
+			"phase": 16,
+			"status": "planned",
+			"theme": "Seeing And Steering The Money",
+			"sources": [
+				"Where The Money Goes"
+			],
+			"tasks": [
+				{
+					"id": "TSK-6F31AF",
+					"text": "An Analytics page after Goals in the menu, with three sections in order: where the money goes, loans, and insights; the charts are SVG drawn on the server, work without JavaScript, read at 375 px wide and in light and dark, and each has its numbers in words beside it",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 3
+				},
+				{
+					"id": "TSK-6C39F9",
+					"text": "Where the money goes, for this month and each of the five before: bills, loan payments, expenses and money put into goals, then bills and expenses by tag, biggest first and untagged last; a bill counts in the month it was due unless it was skipped or answered missed",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 5
+				},
+				{
+					"id": "TSK-9A6FF8",
+					"text": "Engine tests for the month totals: a skipped and a missed bill, an expense edited and one removed, an untagged item, a removed tag, a deposit and a withdrawal, in all three pay rhythms",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 3
+				},
+				{
+					"id": "TSK-537B12",
+					"text": "With five years of generated data the page's server time stays within the 150 ms p95 budget, and the home screen's JavaScript does not grow",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 2
+				},
+				{
+					"id": "TSK-CB8F4D",
+					"text": "Browser tests at iPhone, Android and laptop sizes, with and without JavaScript, and Lighthouse accessibility 100 on the page",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 2
+				}
+			]
+		},
+		{
+			"title": "Loan Progress Charts",
+			"phase": 16,
+			"status": "planned",
+			"theme": "Seeing And Steering The Money",
+			"sources": [
+				"Loan Progress At A Glance"
+			],
+			"tasks": [
+				{
+					"id": "TSK-1AEA66",
+					"text": "Each loan as a bar of how much is paid off, from its first known balance to its latest, with paid and left in words; a paid-off loan shows as done",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 2
+				},
+				{
+					"id": "TSK-50018C",
+					"text": "The total owed over time, from the balances saved at each payday update, as a line ending at the debt-free date, or \"never at this pace\" as the Loans page says it; with one saved balance, a single point and a plain note",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 3
+				},
+				{
+					"id": "TSK-8AE26F",
+					"text": "Engine tests for a paid-off loan, a loan with one figure, a card balance that grew, and an informal loan with no interest; a browser test at iPhone size",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 2
+				}
+			]
+		},
+		{
+			"title": "Ask Payday Chat",
+			"phase": 17,
+			"status": "planned",
+			"theme": "Seeing And Steering The Money",
+			"sources": [
+				"AI Chat About The Budget"
+			],
+			"tasks": [
+				{
+					"id": "TSK-335D42",
+					"text": "A chat button on every signed-in page opens the chat over the page as a dialog, usable by keyboard and screen reader; without JavaScript the button opens a `/chat` page that works as plain form posts; the chat's code loads only when opened, so the home screen's JavaScript grows by at most 1 KB",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 5
+				},
+				{
+					"id": "TSK-11E84B",
+					"text": "Each question is sent from the server with a summary of the person's own data — pay and paydays, the number, bills with their tags, loans and the debt-free date, recent expenses by tag, goals and the Analytics figures — and never their email, password, sign-in details, key or anyone else's data; the summary stays under a fixed size",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 5
+				},
+				{
+					"id": "TSK-4241AF",
+					"text": "The answer is shown as plain text, never as HTML; the browser sends the last few turns with each question, since nothing is kept between requests; the answer comes in the language the person wrote in",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 3
+				},
+				{
+					"id": "TSK-6E2582",
+					"text": "When the company is slow, refuses the key, or the key has run out, or the phone has no signal, the chat says which in plain words and keeps the question typed",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 2
+				},
+				{
+					"id": "TSK-465276",
+					"text": "The chat names the company and model answering, and says that answers can be wrong and amounts are best checked on Payday's own pages",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 1
+				},
+				{
+					"id": "TSK-05AF6B",
+					"text": "Unit tests for the summary's scope and size; browser tests against stand-in servers for all three companies at iPhone, Android and laptop sizes, with and without JavaScript",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 3
+				}
+			]
+		},
+		{
+			"title": "Insights From Your Own Numbers",
+			"phase": 17,
+			"status": "planned",
+			"theme": "Seeing And Steering The Money",
+			"sources": [
+				"Money Insights"
+			],
+			"tasks": [
+				{
+					"id": "TSK-B09C45",
+					"text": "The figures are chosen with the owner first: worked by hand for the seeded household, and the kept list written into this epic's approach before any is built",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 2
+				},
+				{
+					"id": "TSK-C3294F",
+					"text": "Pay and bills: the share of a paycheck that bills and loan payments take, and the next paycheck that comes up short, if any",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 2
+				},
+				{
+					"id": "TSK-9BA2A0",
+					"text": "Loans: the loan that costs the most interest, and how much sooner and cheaper it ends with an extra amount per paycheck that recent paychecks left over",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 5
+				},
+				{
+					"id": "TSK-3A9166",
+					"text": "Goals: for each goal with a date, the amount per paycheck that reaches it on time, against the pace so far",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 3
+				},
+				{
+					"id": "TSK-209EDD",
+					"text": "Spending: the tag that grew most against the average of the months before, with the amount",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 2
+				},
+				{
+					"id": "TSK-3B2A64",
+					"text": "The figures are pure engine functions with unit tests, most useful first, none when nothing is worth saying",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 2
+				},
+				{
+					"id": "TSK-F93540",
+					"text": "With a key, the person's AI turns the figures into at most five short tips in plain words, each naming its amount and one thing to do, told to use only the figures given; with JavaScript they load after the page, kept in the browser for the day so a revisit costs nothing; without JavaScript a button asks for them; Payday stores none",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 3
+				},
+				{
+					"id": "TSK-9E1B84",
+					"text": "The section names the company and model that wrote the tips and says to check amounts against the charts above; the wording is read by someone whose first language is not English; a browser test at iPhone size against a stand-in company",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 2
+				}
+			]
+		},
+		{
+			"title": "Your Own AI Key",
+			"phase": 17,
+			"status": "planned",
+			"theme": "Seeing And Steering The Money",
+			"sources": [
+				"AI Chat About The Budget",
+				"Money Insights"
+			],
+			"tasks": [
+				{
+					"id": "TSK-FB4ED1",
+					"text": "Built switched off: with no `AI_KEY_SECRET` there is no Settings › AI, no tips section's AI, no chat button and no AI paragraph in the privacy notice; the secret is declared in `env.ts` and read only on the server",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 2
+				},
+				{
+					"id": "TSK-3650E4",
+					"text": "Settings › AI: choose Gemini, OpenAI or Claude, paste a key, and Payday checks it by listing the models it can use; pick one; a key that does not work is refused in plain words and nothing is saved; plain steps say where each company gives out keys and that use is billed to the person's own account",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 5
+				},
+				{
+					"id": "TSK-3CE689",
+					"text": "The key is stored encrypted (AES-256-GCM under `AI_KEY_SECRET`), used only by the server, never sent to a browser, never in a backup, a log or an error; Settings shows only its last four characters; it can be replaced or removed; deleting the account removes it; changing the key or the model is behind the 5-minute \"confirm it is you\"",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 3
+				},
+				{
+					"id": "TSK-757ADC",
+					"text": "Without a key, the tips section and the chat show a short note: what the feature does, that it needs the person's own key, and a link to Settings › AI",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 2
+				},
+				{
+					"id": "TSK-032149",
+					"text": "A limit per person, held in the database, on AI calls per minute and per day, only to protect Payday's own free functions; past it, a plain \"try again later\"; when the company refuses the key or it runs out, the person is told which, in plain words",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 2
+				},
+				{
+					"id": "TSK-108E2F",
+					"text": "The privacy notice and terms say what is sent, to which company, when, under whose key, and that Payday keeps none of it; browser tests against stand-in servers for all three companies at iPhone, Android and laptop sizes, with and without JavaScript",
+					"description": "",
+					"done": false,
+					"priority": "low",
+					"points": 3
+				}
+			]
 		}
 	],
 	"blockers": [
@@ -2105,17 +2853,41 @@
 			"title": "Checks only a person with real phones can do",
 			"since": "2026-11-01",
 			"epic": "Private Single User Access",
-			"nextAction": "Payday is live, so these can be done now. On 2026-11-15 adding a passkey on the owner's Windows 10 laptop (Chrome 157) failed: Chrome showed its list of where to save, and nothing reached Payday. Next: add each phone's passkey on the phone itself, retry the laptop choosing Windows Hello and note the message, then time setup, a payday update and an expense.",
+			"nextAction": "Payday is live, so these can be done now. On 2026-11-15 adding a passkey on the owner's Windows 10 laptop (Chrome 157) failed: Chrome showed its list of where to save, and nothing reached Payday. Phase 13 asks only for this device's own PIN, fingerprint or face, so Windows 10 should offer the Windows Hello PIN: retry on the laptop once it is live. Next: add each phone's passkey on the phone itself, then time setup, a payday update and an expense.",
 			"ref": "ATT-4CB25C",
+			"severity": "warning"
+		},
+		{
+			"title": "The AI spike needs a working AI key",
+			"since": "2026-12-06",
+			"epic": "AI Providers Spike",
+			"nextAction": "The owner's Gemini key cannot be used for now. Any of the three companies will do: a Gemini key from a working Google project, or an OpenAI or Claude key. It is used from the owner's own machine, never pasted in chat or written to the repository, and only the made-up household from `pnpm seed` is sent.",
+			"ref": "ATT-5703D8",
+			"severity": "warning"
+		},
+		{
+			"title": "The home screen is at its 60 KB JavaScript limit",
+			"since": "2026-12-07",
+			"epic": "Ask Payday Chat",
+			"nextAction": "60.0 KB after Phase 14, about 39 KB of it Svelte and SvelteKit. Load the date picker only when \"Update my balance\" or \"Another day\" opens (about 1.5 to 2.5 KB back, to be measured) before Phase 15 adds anything to the home screen. Do not raise the limit or change how it is measured.",
+			"ref": "ATT-293004",
+			"severity": "warning"
+		},
+		{
+			"title": "Pull request #13 shows one red check",
+			"since": "2026-12-06",
+			"epic": "Start With The Email",
+			"nextAction": "CI ran twice on the same commit, 2c6c722: the push run passed, and the pull-request run failed one browser test, people-offline.e2e.ts on the phone, with \"Frame load interrupted\" (a page opened while the last was still starting). It passed locally on 2026-12-07. Re-run the failed job; if it fails again, make that test wait for start-up like the others.",
+			"ref": "ATT-18A052",
 			"severity": "warning"
 		}
 	],
 	"metrics": {
-		"tasksTotal": 164,
-		"tasksDone": 155,
-		"epicsTotal": 29,
-		"epicsDone": 22,
-		"phasesTotal": 13,
+		"tasksTotal": 223,
+		"tasksDone": 172,
+		"epicsTotal": 39,
+		"epicsDone": 23,
+		"phasesTotal": 18,
 		"phasesDone": 1
 	},
 	"readiness": [
@@ -2132,27 +2904,27 @@
 		{
 			"name": "Tests",
 			"met": true,
-			"why": "latest run passed (the full Phase 11 run of 2026-11-16 on its branch: 1,525 unit and 590 browser tests, the home screen at 59.0 KB, and the Netlify build's 14 smoke tests); every Phase 0 epic has a linked run"
+			"why": "latest runs passed on the Phase 14 branch, 2026-12-07: 1,896 unit tests (reports/vitest.xml) and the full browser suite, 722 passed and 41 skipped (its log; per-test results were not saved), the home screen at 60.0 KB; every Phase 0 epic has a linked run"
 		},
 		{
 			"name": "Checks",
 			"met": true,
-			"why": "lint, typecheck, test and build pass on the Phase 11 branch; CI green on PRs #9 and #10, merged and deployed 2026-11-16"
+			"why": "lint, typecheck, test and build pass on the Phase 14 branch, 2026-12-07; on PR #13 the push run passed and the pull-request run on the same commit failed one browser test by timing"
 		},
 		{
 			"name": "Pull requests",
 			"met": true,
-			"why": "PRs #9 and #10 merged and deployed 2026-11-16; Phase 11's pull request opens next"
+			"why": "none open against Phase 0; PR #13 (Phase 13) is open, waiting for the owner"
 		},
 		{
 			"name": "Risks",
 			"met": true,
-			"why": "no critical item; 1 warnings"
+			"why": "no critical item; 4 warnings"
 		},
 		{
 			"name": "Deploy path",
 			"met": true,
-			"why": "deployed five times: 6af8ecd2 and 6af97c2c on 2026-11-15; 6af9eb66 (Phase 7), 6afa007f (the product page) and 6afa417b (Phases 9 and 12, migrations 0006 and 0007) on 2026-11-16, each built by Netlify from the deploy branch"
+			"why": "deployed six times, each built by Netlify from the deploy branch; the last, 6afa7590 on 2026-11-16, brought Phase 11 and the email at sign-in (migration 0008)"
 		}
 	]
 }

@@ -36,6 +36,7 @@ same way, so getting the data in has to be infrequent, nearly effortless, or aut
 | [[Payday Reminder]] | 2 |
 | [[Daily Expense Log]] | 5 |
 | [[Expenses At Check-In]] | 5 |
+| [[Got My Pay Early]] | 14 |
 
 v1 takes the balances side of the tension: spending is inferred at each check-in, and per-expense
 detail waits for [[Bank Statement Import]] after v1.

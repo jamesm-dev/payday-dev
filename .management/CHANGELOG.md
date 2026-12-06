@@ -1,7 +1,7 @@
 ---
 title: CHANGELOG
 created: 2026-10-31
-updated: 2026-11-16
+updated: 2026-12-07
 tags: [changelog, management]
 status: active
 ---
@@ -9,6 +9,27 @@ status: active
 # CHANGELOG
 
 What actually shipped, newest first. Append only.
+
+## 2026-12-07 — Phases 13 and 14 built, not online yet
+
+Nothing new shipped: the live site is still deploy 6afa7590.
+
+- **Built, not online:** sign-in that starts with the email (Phase 13), on branch
+  `email-first-signin`, pull request #13 open. An email with an account goes on to the password,
+  a new one to choosing a password; a device remembers its email; recovery codes can be copied or
+  downloaded. [Start With The Email](../.idea/epics/Start%20With%20The%20Email.md).
+- **Built, not online:** pay part of a bill (Phase 14), on branch `phase-14-part-payments`, on top
+  of Phase 13. "Paid early" asks how much and shows what is left; what a payday update says was
+  not paid shows with that bill's next payment, and the number holds it back once.
+  [Part Payments Carry Forward](../.idea/epics/Part%20Payments%20Carry%20Forward.md).
+- **Checked:** 1,896 unit and 722 browser tests, lint, typecheck and the build. The full browser
+  run found one real bug, a balance entered for an earlier day counting a payment twice, fixed in
+  3ed0f4c. The home screen's JavaScript is 60.0 KB, at its limit.
+- **Planned:** Phases 14 to 17 shaped on 2026-12-06: part payments, tags and savings goals, an
+  Analytics page, and tips and a chat from each person's own AI key. The AI spike's written part
+  is done; its real call waits for a working key.
+- **The next deploy** runs two additive migrations, 0009 and 0010, after Phase 13's pull request
+  and Phase 14's are merged.
 
 ## 2026-11-16, morning — Continue with Google built, switched off
 

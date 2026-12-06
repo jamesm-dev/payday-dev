@@ -1,7 +1,7 @@
 ---
 title: SPECS
 created: 2026-10-31
-updated: 2026-12-06
+updated: 2026-12-07
 tags: [specs, project]
 status: active
 ---
@@ -136,8 +136,8 @@ re-checks them.
 |---|---|---|---|
 | Cold open of the installed app to the safe-to-spend number visible | ≤ 2.0 s | Both phones, production, on 4G mobile data; screen recording from tap to number | not yet measured |
 | Warm open, shell cached, to the number visible | ≤ 1.0 s | Both phones, production; screen recording | not yet measured |
-| JavaScript shipped for the home screen | ≤ 60 KB gzipped | The production build output | **54.9 KB**, 21 files, after Phase 7 ("Paid early" on the home screen) — met, 2026-11-15, by `app/tests/budget.e2e.ts` and `rhythm.e2e.ts` for all three rhythms; 54.1 KB after Phase 8, 53.1 KB before it (Phase 1: 39.1 KB, Phase 0: 33.5 KB). 5.1 KB of headroom is left: the next growth needs a look |
-| Server time to compute the home screen, p95 | ≤ 150 ms with five years of generated data | Production host, 100 requests | not yet measured on production; locally **15.4 ms** every 14 days, **14.7 ms** twice a month and **16.0 ms** monthly with five years of generated data (44 items, 600 overrides, 8 loans, 365 expenses) on Postgres (PGlite), by `performance.test.ts`, 2026-11-15 after Phase 7 (before it: 12.5 to 15.8 ms; 2026-10-31: 22.3 ms) |
+| JavaScript shipped for the home screen | ≤ 60 KB gzipped | The production build output | **60.0 KB**, 24 files, after Phase 14 (part payments on the home screen) — met with no headroom, 2026-12-07, by `app/tests/budget.e2e.ts` and `rhythm.e2e.ts` for all three rhythms; 59.0 KB after Phase 11 (the offline copy), 54.9 KB after Phase 7, 54.1 KB after Phase 8 (Phase 1: 39.1 KB, Phase 0: 33.5 KB). About 39 KB of it is Svelte and SvelteKit. Phase 17's chat button (at most 1 KB) does not fit until something on the home screen loads later |
+| Server time to compute the home screen, p95 | ≤ 150 ms with five years of generated data | Production host, 100 requests | not yet measured on production; locally **15.4 ms** every 14 days, **14.7 ms** twice a month and **16.0 ms** monthly with five years of generated data (44 items, 600 overrides, 8 loans, 365 expenses) on Postgres (PGlite), by `performance.test.ts`, 2026-11-15 after Phase 7 (before it: 12.5 to 15.8 ms; 2026-10-31: 22.3 ms); after Phase 14, 2026-12-07: **33.7 ms** every 14 days, **23.1 ms** twice a month, **27.1 ms** monthly, and **45.9 ms** with 601 parts and 300 carried answers (`performance.parts.test.ts`) |
 | Check-in step submitted to next step shown, p95 | ≤ 500 ms | Both phones on 4G, production | not yet measured |
 | Server time to compute the Analytics page, p95 (from Phase 16) | ≤ 150 ms with five years of generated data | Locally by `performance.test.ts`, then production | not yet built |
 | JavaScript the chat button adds to the home screen (from Phase 17) | ≤ 1 KB gzipped; the chat itself loads on the first tap | The production build output, by `budget.e2e.ts` | not yet built |

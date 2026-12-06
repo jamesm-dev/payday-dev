@@ -1,7 +1,7 @@
 ---
 title: PROGRESS
 created: 2026-11-01
-updated: 2026-11-16
+updated: 2026-12-07
 tags: [progress, management]
 status: active
 ---
@@ -13,7 +13,7 @@ status: active
 
 Dashboard: `/management`, dev only — 404 in production.
 
-Payday is live at payday-birc.netlify.app (deploy 6afa417b, 2026-11-16): Phases 7, 9 and 10, and Phase 12's Continue with Google built and switched off. Migrations 0006 and 0007 ran on Supabase after the owner's real backup passed the migration check. Phase 11, works without signal, is verified on its branch with its pull request next. Phases 1, 2, 4 and 5 wait only on checks a person does; Phase 8 on a reader.
+Payday is live at payday-birc.netlify.app (deploy 6afa7590, 2026-11-16): everything through Phase 12, with the email required at sign-in. Phase 13, sign-in that starts with the email, is verified on its branch, with pull request #13 open. Phase 14, pay part of a bill, is built and tested on its own branch on top of it: 1,896 unit and 722 browser tests pass, and only the AI spike's real call is left, waiting for a working key. Phases 1, 2, 4 and 5 wait only on checks a person does; Phase 8 on a reader.
 
 | Phase | Goal | Tasks | Status |
 |---|---|---|---|
@@ -26,10 +26,15 @@ Payday is live at payday-birc.netlify.app (deploy 6afa417b, 2026-11-16): Phases 
 | 6 | Free on Netlify | 20/21 | verified |
 | 7 | Pay that fits | 19/19 | done |
 | 8 | A front door | 6/6 | in-progress |
-| 9 | Open to everyone | 18/18 | verified |
+| 9 | Open to everyone | 19/19 | verified |
 | 10 | A product page | 7/7 | verified |
-| 11 | Works without signal | 6/6 | planned |
+| 11 | Works without signal | 6/6 | verified |
 | 12 | Ready for Google | 9/10 | verified |
+| 13 | Start with the email | 8/9 | verified |
+| 14 | Pay part of a bill | 8/9 | in-progress |
+| 15 | Tags and goals | 0/12 | planned |
+| 16 | Where the money goes | 0/8 | planned |
+| 17 | Your own AI | 0/20 | planned |
 
 ## Deployment readiness — Phase 0
 
@@ -37,11 +42,11 @@ Payday is live at payday-birc.netlify.app (deploy 6afa417b, 2026-11-16): Phases 
 
 - [x] **Exit criteria** — 4 of 8 met, 4 at release
 - [x] **Tasks** — none blocked or in progress
-- [x] **Tests** — latest run passed (the full Phase 11 run of 2026-11-16 on its branch: 1,525 unit and 590 browser tests, the home screen at 59.0 KB, and the Netlify build's 14 smoke tests); every Phase 0 epic has a linked run
-- [x] **Checks** — lint, typecheck, test and build pass on the Phase 11 branch; CI green on PRs #9 and #10, merged and deployed 2026-11-16
-- [x] **Pull requests** — PRs #9 and #10 merged and deployed 2026-11-16; Phase 11's pull request opens next
-- [x] **Risks** — no critical item; 1 warnings
-- [x] **Deploy path** — deployed five times: 6af8ecd2 and 6af97c2c on 2026-11-15; 6af9eb66 (Phase 7), 6afa007f (the product page) and 6afa417b (Phases 9 and 12, migrations 0006 and 0007) on 2026-11-16, each built by Netlify from the deploy branch
+- [x] **Tests** — latest runs passed on the Phase 14 branch, 2026-12-07: 1,896 unit tests (reports/vitest.xml) and the full browser suite, 722 passed and 41 skipped (its log; per-test results were not saved), the home screen at 60.0 KB; every Phase 0 epic has a linked run
+- [x] **Checks** — lint, typecheck, test and build pass on the Phase 14 branch, 2026-12-07; on PR #13 the push run passed and the pull-request run on the same commit failed one browser test by timing
+- [x] **Pull requests** — none open against Phase 0; PR #13 (Phase 13) is open, waiting for the owner
+- [x] **Risks** — no critical item; 4 warnings
+- [x] **Deploy path** — deployed six times, each built by Netlify from the deploy branch; the last, 6afa7590 on 2026-11-16, brought Phase 11 and the email at sign-in (migration 0008)
 
 ## Phase 0 — Walking skeleton
 
@@ -169,7 +174,7 @@ Anyone can create a free account with an email and a password and get a private 
 - [x] A person can read the privacy notice, download their budget and delete their account, and after deleting, no table holds their id. — privacy.e2e.ts, fullBackup.test.ts, deleteAccount.test.ts and people-account.e2e.ts, 2026-11-16
 - [x] The home screen stays inside its performance budget with 100 people's five years of data. — home p95 32.7 ms, loans 58.9 ms (150 ms), performanceMany.test.ts, 2026-11-16
 
-Live since deploy 6afa417b, 2026-11-16: the owner's real backup matched through scripts/check-owner-migration.ts, then migration 0006 ran. Left: the owner adds their email (then sign-in requires one, TSK-37d755).
+Live since deploy 6afa417b, 2026-11-16: the owner's real backup matched through scripts/check-owner-migration.ts, then migration 0006 ran. The owner added their email, and sign-in requires one since deploy 6afa7590.
 
 ## Phase 10 — A product page
 
@@ -181,7 +186,7 @@ A visitor finds a product page that says accurately what Payday is and is not, s
 - [x] The first screen shows within 2 seconds on 4G, and the signed-in home screen stays within its 60 KB. — 1.8 s in Lighthouse mobile on simulated slow 4G; the page loads only for visitors (TSK-121277), and rhythm.e2e.ts holds the home screen under 60 KB, 2026-11-16
 - [x] "Create a free account" on the page creates an account; when sign-up is full, the page says so. (Was "Continue with Google"; changed by ADR-0026, 2026-11-16.) — people-journey.e2e.ts and Landing.test.ts, 2026-11-16; live with Phase 9
 
-Verified 2026-11-16: live since deploy 6afa007f (Lighthouse mobile on the live site: SEO 100, accessibility 100, performance 100); its "Create a free account" button goes live with Phase 9.
+Verified 2026-11-16: live since deploy 6afa007f (Lighthouse mobile on the live site: SEO 100, accessibility 100, performance 100); its "Create a free account" button live since deploy 6afa417b.
 
 ## Phase 11 — Works without signal
 
@@ -193,7 +198,7 @@ With no signal, the installed app shows the last number and plan, clearly dated,
 - [x] Signing out removes the copy and any unsent expenses from the phone. — people-offline.e2e.ts (after asking), 2026-11-16
 - [x] The home screen stays inside its 60 KB JavaScript budget with the offline code. — budget.e2e.ts: 59.0 KB, once the plain every-page scripts are minified at build, 2026-11-16
 
-Verified 2026-11-16 on its branch: 6 tasks, two integration reviews, the home screen at 59.0 KB. Left: a real iPhone with no signal, a form sent offline included.
+Verified 2026-11-16, and live since deploy 6afa7590 (migration 0008): 6 tasks, two integration reviews, the home screen at 59.0 KB. Left: a real iPhone with no signal, a form sent offline included.
 
 ## Phase 12 — Ready for Google
 
@@ -208,3 +213,64 @@ Verified 2026-11-16 on its branch: 6 tasks, two integration reviews, the home sc
 - [ ] At release, the owner switches it on and signs in with a real Google account. — at release: the owner's step, by app/README.md
 
 Live switched off since deploy 6afa417b (migration 0007): 9 of 10 tasks. Left for release: the owner turns it on by app/README.md and signs in with Google.
+
+## Phase 13 — Start with the email
+
+Everyone, new or returning, comes in through one page that asks for the email first and then shows the right next step; the owner's own phone opens at the password.
+
+- [x] An email with an account goes on to the password, and one without to a new password that creates the account with recovery codes and guided setup, on iPhone, Android and laptop, with and without JavaScript. — signin-email.e2e.ts, people-signin-email.e2e.ts and people-signup.e2e.ts, 2026-12-06
+- [x] One address checking many emails is slowed after 10 in 10 minutes and refused past 30 in an hour, and the password step says nothing new about which emails have accounts, in tests. — emailCheck.test.ts and the sign-in page's +page.server.test.ts, 2026-12-06
+- [x] A checked or remembered email stays in its box, locked, with an edit icon inside it that forgets the email and unlocks the box; a device that signed in opens there, at the password, in a browser test. — signin-email.e2e.ts and rememberedEmail.test.ts, 2026-12-06
+- [x] Every way in that works today still works: the device's PIN, fingerprint or face, a recovery code, Google while it is on, and the setup code on an empty site. — auth.e2e.ts and auth.setup.ts (a virtual passkey, the setup code), password.e2e.ts (a recovery code), people-google.e2e.ts and people-signin-email.e2e.ts, 2026-12-06
+- [ ] At release, the owner signs in on the live site through the email step.
+
+Verified 2026-12-07 on `email-first-signin`, pull request #13 open: 8 of 9 tasks. Left for release: the owner signs in on the live site through the email step, and checks that the laptop offers the Windows Hello PIN.
+
+## Phase 14 — Pay part of a bill
+
+A bill can be paid early in part and shows what is left, and whatever is not paid shows with that bill's next payment and stays held back by the number.
+
+- [x] Paying 7,500 of a 15,000 bill early shows "7,500 left of 15,000" and lowers the number by 7,500 at once, on iPhone, Android and laptop, with and without JavaScript. — parts.e2e.ts at all three sizes, with and without JavaScript, 2026-12-07
+- [x] A payday update that answers the rest not paid shows the bill's next payment as "15,000 + 7,500 unpaid from before", and the number holds the 7,500 back once, never twice, in engine and browser tests. — carry.test.ts, checkin.parts.test.ts, checkinParts.test.ts and parts.e2e.ts, 2026-12-07
+- [ ] With no part payments and no new answers, every existing engine test's number is unchanged, and no live number moves on the deploy. — engine half met 2026-12-07: no test under `domain/` changed, and partPaymentsMigration.test.ts keeps every number; the live half waits for the deploy
+- [x] The paycheck list and its three downloads show what is left and what carried, and add up. — paycheckListParts.test.ts: the list and its text, PDF and Word files print the same lines and add up, 2026-12-07
+- [ ] A written decision says how Payday calls Gemini, OpenAI and Claude with a person's key, with a real call's answers checked. — the decision is written (ADR-0035, amended 2026-12-06); the real call waits for a working AI key
+
+Built and tested 2026-12-07 on `phase-14-part-payments`, on top of Phase 13: Part Payments Carry Forward is done, 7 of 7, and the AI spike 1 of 2. Left: the spike's real call, which needs a working AI key, and no live number moving at the deploy.
+
+## Phase 15 — Tags and goals
+
+Every bill and expense can say what it was for, and a person can save toward goals, with each deposit taken off the number at once and never past it.
+
+- [ ] A bill and an expense are tagged from the starter list and from a tag the person made, with and without JavaScript, and an expense logged with no signal keeps its tag.
+- [ ] Logging an expense is still one screen, no slower than before.
+- [ ] Goals sits after Loans in the menu, and every menu label reads in full at 375 px wide.
+- [ ] Putting money into a goal lowers the number at once; a deposit bigger than the number is refused and saves nothing; the payday update counts deposits as moved to savings, not spent.
+- [ ] Tags, goals and their entries survive a backup and restore, and go when the account is deleted.
+- [ ] The home screen's JavaScript stays within 60 KB.
+
+Planned. The home screen has no JavaScript room left for it yet (see BLOCKERS).
+
+## Phase 16 — Where the money goes
+
+An Analytics page, after Goals, shows where the money went each month and each loan falling toward the debt-free date, as simple pictures with the numbers in words.
+
+- [ ] For this month and the five before, the page shows bills, loan payments, expenses and savings, and spending by tag, biggest first, matching hand-calculated engine tests.
+- [ ] Each loan's progress and the total owed over time end at the same debt-free date the Loans page shows.
+- [ ] Every chart works without JavaScript, reads at 375 px wide in light and dark, and has its numbers in words; Lighthouse accessibility 100.
+- [ ] With five years of data the page's server time stays within 150 ms at p95, and the home screen's JavaScript does not grow.
+
+Planned.
+
+## Phase 17 — Your own AI
+
+A person who adds their own Gemini, OpenAI or Claude key gets tips on the Analytics page and a chat about their budget from the model they chose; anyone else sees a note saying a key is needed.
+
+- [ ] In Settings › AI a key from each of the three companies is checked, a model picked, and the key never appears again except its last four characters: not in a page, a backup, a log or an error.
+- [ ] Without a key, the tips section and the chat show the note and the link to Settings › AI.
+- [ ] The tips are worded from figures that match hand-calculated engine tests, and name the company and model.
+- [ ] The chat opens over every signed-in page, works as `/chat` without JavaScript, and adds at most 1 KB to the home screen's JavaScript.
+- [ ] Nothing sent to an AI holds the person's email, sign-in details, key or anyone else's data, in tests.
+- [ ] At release: the owner sets `AI_KEY_SECRET`, adds their own key, and gets tips and an answer on the live site.
+
+Planned. Its AI parts wait on the spike's real call.

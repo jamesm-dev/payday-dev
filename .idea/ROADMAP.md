@@ -1,7 +1,7 @@
 ---
 title: ROADMAP
 created: 2026-10-31
-updated: 2026-12-06
+updated: 2026-12-07
 tags: [roadmap, project]
 status: active
 ---
@@ -37,8 +37,8 @@ The riskiest assumption — that the owner keeps a payday habit, having never bu
 | 10 | A product page | A product page that describes Payday accurately, shows the app, moves, and scores SEO 100 | verified |
 | 11 | Works without signal | With no signal: the last number and plan, and expenses logged and sent later | verified |
 | 12 | Ready for Google | "Continue with Google" fully built and switched off; the owner turns it on with two Netlify variables | verified |
-| 13 | Start with the email | One sign-in door: the email first, then a password or a new password; a device remembers its email | planned |
-| 14 | Pay part of a bill | A bill paid early in part shows what is left, and what was not paid shows with its next payment | planned |
+| 13 | Start with the email | One sign-in door: the email first, then a password or a new password; a device remembers its email | verified |
+| 14 | Pay part of a bill | A bill paid early in part shows what is left, and what was not paid shows with its next payment | in-progress |
 | 15 | Tags and goals | Bills and expenses carry a tag; money put into a goal comes off the number, never below zero | planned |
 | 16 | Where the money goes | An Analytics page shows where the money went each month and the loans falling, as simple pictures | planned |
 | 17 | Your own AI | With their own Gemini, OpenAI or Claude key, a person gets tips on the Analytics page and a chat about their budget | planned |
@@ -608,11 +608,18 @@ then shows the right next step; the owner's own phone opens at the password.
 **Epics.** [[Start With The Email]] — 9 tasks, 23 points. The ninth, saving recovery codes by copy
 or download, was added during the build at the owner's request.
 
+> [!note] Status 2026-12-07 — verified
+> Built on branch `email-first-signin`, pull request #13, open and not merged. Lint, typecheck,
+> 1,579 unit and 719 browser tests and the build passed in the pre-push check on 2026-12-06, and
+> again inside Phase 14's full run on 2026-12-07. Left for release: the owner signs in on the live
+> site through the email step, and checks on the Windows 10 laptop that "Unlock with this device's
+> PIN, fingerprint or face" offers the Windows Hello PIN rather than a security key.
+
 **Exit criteria**
-- [ ] An email with an account goes on to the password, and one without to a new password that creates the account with recovery codes and guided setup, on iPhone, Android and laptop, with and without JavaScript.
-- [ ] One address checking many emails is slowed after 10 in 10 minutes and refused past 30 in an hour, and the password step says nothing new about which emails have accounts, in tests.
-- [ ] A checked or remembered email stays in its box, locked, with an edit icon inside it that forgets the email and unlocks the box; a device that signed in opens there, at the password, in a browser test.
-- [ ] Every way in that works today still works: the device's PIN, fingerprint or face, a recovery code, Google while it is on, and the setup code on an empty site.
+- [x] An email with an account goes on to the password, and one without to a new password that creates the account with recovery codes and guided setup, on iPhone, Android and laptop, with and without JavaScript. — signin-email.e2e.ts, people-signin-email.e2e.ts and people-signup.e2e.ts, 2026-12-06
+- [x] One address checking many emails is slowed after 10 in 10 minutes and refused past 30 in an hour, and the password step says nothing new about which emails have accounts, in tests. — emailCheck.test.ts and the sign-in page's +page.server.test.ts, 2026-12-06
+- [x] A checked or remembered email stays in its box, locked, with an edit icon inside it that forgets the email and unlocks the box; a device that signed in opens there, at the password, in a browser test. — signin-email.e2e.ts and rememberedEmail.test.ts, 2026-12-06
+- [x] Every way in that works today still works: the device's PIN, fingerprint or face, a recovery code, Google while it is on, and the setup code on an empty site. — auth.e2e.ts and auth.setup.ts (a virtual passkey, the setup code), password.e2e.ts (a recovery code), people-google.e2e.ts and people-signin-email.e2e.ts, 2026-12-06
 - [ ] At release, the owner signs in on the live site through the email step.
 
 **Demo.** "I typed my email and Payday asked for my password. My friend typed theirs and was asked
@@ -643,14 +650,32 @@ the four, runs here.
 with that bill's next payment and stays held back by the number.
 
 **Epics.** [[Part Payments Carry Forward]] — 7 tasks, 19 points · [[AI Providers Spike]] — 2 tasks,
-5 points. 24 points.
+5 points · [[This Paycheck On The Plan]] — 3 tasks, 6 points · [[Got My Pay Early]] — 3 tasks, 7
+points. 37 points.
+
+> [!note] Added 2026-12-07, at the owner's request
+> Two small epics joined the phase while it was built. [[This Paycheck On The Plan]]: on a day that
+> is not payday the Plan began at the next payday, so a bill paid early from Home changed nothing on
+> it ("is that normal?"). [[Got My Pay Early]]: pay that lands before its day had to be moved by hand
+> before a payday update. Neither needs new data. They add 13 points to the phase, so Phase 15 starts
+> later by that much; nothing else is dropped for them.
+
+> [!note] Status 2026-12-07 — in progress, built and tested
+> Built on branch `phase-14-part-payments`, on top of Phase 13. Every part-payment task is done:
+> lint, typecheck, 1,896 unit and 722 browser tests and the build pass. The full browser run found
+> one real bug, a balance entered for an earlier day counting a payment on an unpaid line twice,
+> fixed in 3ed0f4c with ADR-0034's amendment of 2026-12-07. The home screen measures 60.0 KB, at its
+> limit. Open: the AI spike's real call, which needs a working key from any of the three companies,
+> and the live half of the third criterion, at the deploy.
 
 **Exit criteria**
-- [ ] Paying 7,500 of a 15,000 bill early shows "7,500 left of 15,000" and lowers the number by 7,500 at once, on iPhone, Android and laptop, with and without JavaScript.
-- [ ] A payday update that answers the rest not paid shows the bill's next payment as "15,000 + 7,500 unpaid from before", and the number holds the 7,500 back once, never twice, in engine and browser tests.
-- [ ] With no part payments and no new answers, every existing engine test's number is unchanged, and no live number moves on the deploy.
-- [ ] The paycheck list and its three downloads show what is left and what carried, and add up.
-- [ ] A written decision says how Payday calls Gemini, OpenAI and Claude with a person's key, with a real call's answers checked.
+- [x] Paying 7,500 of a 15,000 bill early shows "7,500 left of 15,000" and lowers the number by 7,500 at once, on iPhone, Android and laptop, with and without JavaScript. — parts.e2e.ts at all three sizes, with and without JavaScript, 2026-12-07
+- [x] A payday update that answers the rest not paid shows the bill's next payment as "15,000 + 7,500 unpaid from before", and the number holds the 7,500 back once, never twice, in engine and browser tests. — carry.test.ts, checkin.parts.test.ts, checkinParts.test.ts and parts.e2e.ts, 2026-12-07
+- [ ] With no part payments and no new answers, every existing engine test's number is unchanged, and no live number moves on the deploy. — engine half met 2026-12-07: no test under `domain/` changed, and partPaymentsMigration.test.ts keeps every number; the live half waits for the deploy
+- [x] The paycheck list and its three downloads show what is left and what carried, and add up. — paycheckListParts.test.ts: the list and its text, PDF and Word files print the same lines and add up, 2026-12-07
+- [ ] A written decision says how Payday calls Gemini, OpenAI and Claude with a person's key, with a real call's answers checked. — the decision is written (ADR-0035, amended 2026-12-06); the real call waits for a working AI key
+- [ ] On a day that is not payday, the Plan opens with "This paycheck", and a bill paid early on Home shows paid there, with and without JavaScript.
+- [ ] One tap on the payday update's first page moves pay that came early to today, and Undo on the pay's page puts it back.
 
 **Demo.** "I paid half my electric bill early: it says 7,500 left. I could not pay the rest, and my
 next electric bill shows 15,000 plus 7,500 from before."
