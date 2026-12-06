@@ -617,6 +617,11 @@ const ENTRIES: Record<string, Entry> = {
 		path: '/checkin?/start',
 		form: {}
 	})),
+	// "I got my pay early" moves the signed-in person's own next pay; it takes no id at all.
+	'/checkin action payEarly': actionOf('checkin/+page.server.ts', 'payEarly', () => ({
+		path: '/checkin?/payEarly',
+		form: {}
+	})),
 	'/checkin action pay': actionOf('checkin/+page.server.ts', 'pay', (s) => ({
 		path: '/checkin?/pay',
 		form: { landed: 'yes', amount: String(s.p1.finishedCheckIn) }

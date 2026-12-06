@@ -34,6 +34,7 @@ import { buildHome, type HomeView } from './home.ts';
 import { countingExpenses } from './expenses.ts';
 import { checkInBalances, listLoans } from './loans.ts';
 import { TYPE_LABELS } from './loanForm.ts';
+import { earlyPayOffer } from './payCameEarly.ts';
 import { presentPaycheck, type PaycheckView } from './planView.ts';
 import { paidOccurrences, standingPaidMarks } from './store.ts';
 
@@ -141,6 +142,8 @@ export type CheckInView =
 			since: string;
 			last: { date: string; balance: string } | null;
 			payday: boolean;
+			/** "Got your pay early?": the main pay's next payday and what it brings; null on payday. */
+			earlyPay: { date: string; amount: string } | null;
 	  }
 	| (Common & {
 			step: 'pay';
@@ -258,6 +261,7 @@ export async function presentCheckIn(
 
 	if (!open) {
 		const last = await getLatestFinished(db, ownerId);
+		const next = earlyPayOffer(plan.items, plan.overrides, today);
 		return {
 			step: 'start',
 			today,
@@ -265,7 +269,8 @@ export async function presentCheckIn(
 			last: last
 				? { date: dateText(last.asOf as CalDate), balance: money(last.balanceMinor ?? 0) }
 				: null,
-			payday: paydays(plan.items, plan.overrides, today, today).length > 0
+			payday: paydays(plan.items, plan.overrides, today, today).length > 0,
+			earlyPay: next ? { date: dateText(next.date), amount: money(next.amount) } : null
 		};
 	}
 

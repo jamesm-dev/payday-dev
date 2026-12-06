@@ -70,6 +70,24 @@
 				<a class="btn secondary" href={resolve('/checkin/history')}>Past payday updates</a>
 			</div>
 		</form>
+		{#if view.earlyPay}
+			<section class="early-pay" data-testid="got-pay-early" aria-labelledby="early-pay-title">
+				<h2 id="early-pay-title">Got your pay early?</h2>
+				<p class="muted">
+					Your next pay, {view.earlyPay.amount}, is due on {view.earlyPay.date}. If it is in your
+					account already, move it to today: today becomes payday, and your payday update expects
+					it. You can undo it on your pay's page.
+				</p>
+				{#if failed && 'payEarlyProblem' in failed}
+					<p class="problem" role="alert">{failed.payEarlyProblem}</p>
+				{/if}
+				<form method="POST" action="?/payEarly">
+					<div class="actions">
+						<button class="btn secondary" type="submit">I got my pay early</button>
+					</div>
+				</form>
+			</section>
+		{/if}
 	{:else}
 		<p class="eyebrow" id="checkin-progress" data-testid="progress">
 			Step {view.stepNumber} of {view.stepCount}
@@ -451,6 +469,18 @@
 		padding: var(--space-3) var(--space-4);
 		border-left: var(--space-1) solid var(--color-accent);
 		background: var(--color-surface);
+	}
+
+	/* "Got your pay early?": apart from starting the update, under a line. */
+	.early-pay {
+		margin-top: var(--space-8);
+		padding-top: var(--space-6);
+		border-top: 1px solid var(--color-border);
+	}
+
+	.early-pay h2 {
+		margin: 0 0 var(--space-2);
+		font-size: var(--text-lg);
 	}
 
 	/* Step N of M, with a bar under it: accent on surface-2. */

@@ -27,6 +27,8 @@ import {
 import { checkLoanAnswers, loanField } from '#lib/server/money/loanForm.ts';
 import { openLoanIds } from '#lib/server/money/loans.ts';
 import { presentCheckIn } from '#lib/server/money/checkinView.ts';
+import { payCameEarly } from '#lib/server/money/payCameEarly.ts';
+import { setFlash } from '#lib/server/flash.ts';
 import { readForm, requireOwner } from '#lib/server/money/request.ts';
 import { getOwner } from '#lib/server/money/store.ts';
 import { moneyText } from '#lib/format.ts';
@@ -72,6 +74,16 @@ export const actions: Actions = {
 		const ownerId = requireOwner(locals);
 		const db = await getDb();
 		await guarded(() => startCheckIn(db, ownerId, new Date()));
+		redirect(303, '/checkin');
+	},
+
+	/** "I got my pay early": the next main pay moves to today, so today is payday. */
+	payEarly: async ({ locals, cookies }) => {
+		const ownerId = requireOwner(locals);
+		const db = await getDb();
+		const moved = await payCameEarly(db, ownerId, new Date());
+		if (!moved.ok) return fail(400, { step: 'start' as const, payEarlyProblem: moved.message });
+		setFlash(cookies, 'pay-moved');
 		redirect(303, '/checkin');
 	},
 

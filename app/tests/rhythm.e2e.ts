@@ -1,6 +1,7 @@
 import { gzipSync } from 'node:zlib';
-import { expect, test, type Page } from './support/test.ts';
-import { nextPayday } from '../src/lib/domain/periods.ts';
+import { expect, test, type Browser, type Page, type TestInfo } from './support/test.ts';
+import { parseMinor } from '../src/lib/domain/money.ts';
+import { nextPayday, paydays } from '../src/lib/domain/periods.ts';
 import { planPaychecks } from '../src/lib/domain/plan.ts';
 import type { Item } from '../src/lib/domain/schedule.ts';
 import { dateText, moneyText, ruleText } from '../src/lib/format.ts';
@@ -156,6 +157,78 @@ async function setUp(page: Page, rhythm: Rhythm) {
 	await expect(page.getByTestId('safe-to-spend')).toHaveText(money(expected.amount));
 }
 
+/**
+ * TSK-5e46a7 TSK-65328f TSK-43afce "I got my pay early" on the payday update's first page. On a day
+ * that is not payday it offers the next pay, with its amount and day, at phone, Android and laptop
+ * widths; one tap moves it to today, so today is payday; the pay's page shows it changed, and its Undo
+ * puts it back before the update this owner goes on to do. On payday it is not offered. Without
+ * JavaScript too: both pages post plain forms.
+ */
+async function gotPayEarly(page: Page, rhythm: Rhythm) {
+	const all = items(rhythm);
+	const offer = page.getByTestId('got-pay-early');
+	const button = offer.getByRole('button', { name: 'I got my pay early' });
+	await page.goto('/checkin');
+	if (paydays(all, [], today(), today()).length > 0) {
+		await expect(page.getByTestId('payday-note')).toBeVisible();
+		await expect(offer).toHaveCount(0);
+		return;
+	}
+	const next = nextPayday(all, [], today())!;
+	await expect(page.getByTestId('payday-note')).toHaveCount(0);
+	await expect(offer).toContainText(
+		`Your next pay, ${money(parseMinor(PAY))}, is due on ${dateText(next)}.`
+	);
+	const viewport = page.viewportSize()!;
+	for (const size of [
+		{ width: 393, height: 852 },
+		{ width: 412, height: 915 },
+		{ width: 1280, height: 800 }
+	]) {
+		await page.setViewportSize(size);
+		await expect(button).toBeVisible();
+		const sideways = await page.evaluate(
+			() => document.documentElement.scrollWidth > document.documentElement.clientWidth
+		);
+		expect(sideways, `nothing scrolls sideways at ${size.width}px`).toBe(false);
+	}
+	await page.setViewportSize(viewport);
+
+	await button.click();
+	await expect(page).toHaveURL(/\/checkin$/);
+	await expect(page.getByText('Your pay is moved to today. Today is payday.')).toBeVisible();
+	await expect(page.getByTestId('payday-note')).toBeVisible();
+	await expect(offer).toHaveCount(0);
+
+	await page.goto('/schedule');
+	await page.getByRole('link', { name: 'Pay', exact: true }).click();
+	const changed = page.getByTestId('payments').getByRole('listitem').filter({ hasText: 'Changed' });
+	await expect(changed).toHaveCount(1);
+	await expect(changed).toHaveAttribute('data-original', next);
+	await changed.getByRole('button', { name: /Undo/ }).click();
+	await expect(changed).toHaveCount(0);
+
+	await page.goto('/checkin');
+	await expect(button).toBeVisible();
+	await expect(page.getByTestId('payday-note')).toHaveCount(0);
+}
+
+/** The same walk in a browser with JavaScript off, signed in as `page` is. */
+async function gotPayEarlyWithoutScript(
+	browser: Browser,
+	info: TestInfo,
+	page: Page,
+	rhythm: Rhythm
+) {
+	const plain = await browser.newContext({
+		...info.project.use,
+		javaScriptEnabled: false,
+		storageState: await page.context().storageState()
+	});
+	await gotPayEarly(await plain.newPage(), rhythm);
+	await plain.close();
+}
+
 /** A payday update with nothing due since the balance: the same balance, nothing spent. */
 async function doPaydayUpdate(page: Page, rhythm: Rhythm) {
 	const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -252,6 +325,7 @@ test.describe.serial('TSK-AE3A14 TSK-766633 owners paid twice a month and once a
 		await signInWithPassword(page);
 		await expect(page).toHaveURL(/\/setup$/); // the reset before this left the owner at setup
 		await setUp(page, TWICE);
+		await gotPayEarly(page, TWICE);
 		await doPaydayUpdate(page, TWICE);
 		await expectPlan(page, TWICE);
 		await expectSettings(page, TWICE);
@@ -259,7 +333,10 @@ test.describe.serial('TSK-AE3A14 TSK-766633 owners paid twice a month and once a
 		await homeScriptKb(page);
 	});
 
-	test('TSK-AE3A14 TSK-766633 starting over, a monthly owner gets the same', async ({ page }) => {
+	test('TSK-AE3A14 TSK-766633 starting over, a monthly owner gets the same', async ({
+		page,
+		browser
+	}, info) => {
 		await signInWithPassword(page);
 		await expect(page.getByTestId('safe-to-spend')).toBeVisible();
 
@@ -271,6 +348,7 @@ test.describe.serial('TSK-AE3A14 TSK-766633 owners paid twice a month and once a
 		await expect(page.getByText('Your budget was deleted.')).toBeVisible();
 
 		await setUp(page, MONTHLY);
+		await gotPayEarlyWithoutScript(browser, info, page, MONTHLY);
 		await doPaydayUpdate(page, MONTHLY);
 		await expectPlan(page, MONTHLY);
 		await expectSettings(page, MONTHLY);

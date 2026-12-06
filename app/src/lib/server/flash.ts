@@ -15,6 +15,8 @@ export const FLASH_MESSAGES = {
 	'payment-skipped': 'Payment skipped.',
 	'payment-changed': 'Payment changed.',
 	'payment-undone': "Back to the schedule's date and amount.",
+	// "I got my pay early" on the payday update's first page.
+	'pay-moved': 'Your pay is moved to today. Today is payday.',
 	'marked-paid': 'Marked paid early.',
 	'marked-unpaid': 'Paid early mark taken off.',
 	'loan-added': 'Loan added.',
