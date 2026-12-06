@@ -100,7 +100,8 @@ export async function setPayEnd(
 				};
 			}
 		}
-		await setItemEnd(tx, ownerId, id, endsOn);
+		const ended = await setItemEnd(tx, ownerId, id, endsOn);
+		if (!ended.ok) return { ok: false as const, problem: ended.message };
 		return { ok: true as const };
 	});
 }

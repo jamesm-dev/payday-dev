@@ -132,14 +132,14 @@ describe('TSK-55D1DC rows map to the domain and back', () => {
 		const db = await fresh();
 		const saved = await addItem(db, 1, rent);
 		const id = Number(saved.id);
-		expect(await setItemEnd(db, 1, id, d('2026-06-30'))).toBe(true);
+		expect(await setItemEnd(db, 1, id, d('2026-06-30'))).toEqual({ ok: true, changed: true });
 		expect(await listItems(db, 1)).toHaveLength(1);
 		expect((await getItem(db, 1, id))?.endsOn).toBe('2026-06-30');
 		expect(expand(await listItems(db, 1), [], d('2026-01-01'), d('2026-12-31')).length).toBe(6);
 		await expect(setItemEnd(db, 1, id, d('2025-12-31'))).rejects.toThrow(RangeError);
 		await setItemEnd(db, 1, id, null);
 		expect((await getItem(db, 1, id))?.endsOn).toBeUndefined();
-		expect(await setItemEnd(db, 1, 999, null)).toBe(false);
+		expect(await setItemEnd(db, 1, 999, null)).toEqual({ ok: true, changed: false });
 	});
 });
 

@@ -1079,8 +1079,11 @@ describe('TSK-0a6680 the bare-id helpers refuse another person, even when handed
 	it('changes nothing of person 1 when person 2 names person 1’s item, loan and check-in', async () => {
 		// Each of these trusts an id once the caller has been checked; given another person's id they
 		// must still do nothing.
-		expect(await setItemEnd(db, 2, p1.rent, d('2027-01-01'))).toBe(false);
-		expect(await setItemEnd(db, 2, p1.retired, null)).toBe(false);
+		expect(await setItemEnd(db, 2, p1.rent, d('2027-01-01'))).toEqual({
+			ok: true,
+			changed: false
+		});
+		expect(await setItemEnd(db, 2, p1.retired, null)).toEqual({ ok: true, changed: false });
 		const fields = {
 			type: 'credit-card' as const,
 			name: 'Hijack',

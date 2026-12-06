@@ -69,4 +69,7 @@ now" and "only a label".
 >   the day it was marked paid early. The mark would then read as a label, and when the new date is
 >   on or before the balance's day the payment would count nowhere: the number would be too high by
 >   the whole bill until the next balance. Found by the Phase 14 data review; a change to a later
->   date stays allowed. Taking the mark off comes first, as for a skip.
+>   date stays allowed. Taking the mark off comes first, as for a skip. The same holds for an edit
+>   to how the bill repeats that would move or remove a payment marked paid early. Ending a bill
+>   before such a payment is refused with the date to end on instead, since taking the mark off
+>   and then ending would leave the same hole.

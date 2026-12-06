@@ -21,7 +21,7 @@ import {
 	type PaidPart,
 	type Rule
 } from '#lib/domain/schedule.ts';
-import { moneyText } from '#lib/format.ts';
+import { dateText, moneyText } from '#lib/format.ts';
 import { lockOwner, OWNER_GONE } from '#lib/server/db/lock.ts';
 import type { Db } from '#lib/server/db/open.ts';
 import {
@@ -278,39 +278,115 @@ export async function addItem(
 	});
 }
 
-/** Replaces an item's fields. Its history (overrides) stays; it never deletes anything. */
+/**
+ * The original dates of this item's standing whole early marks that `next` (the item as it would be
+ * after an edit or a new end date) would leave no longer early: the payment would no longer exist.
+ * A mark that is not early today (a label, or a payment already gone) is left alone. Only bills and
+ * loan payments; pay is never paid early. Call under the owner lock (TSK-cbf998). The due date of a
+ * payment is its change's date or its original date, which an edit of the item cannot move, so what
+ * can go wrong is the payment vanishing: its original date no longer on the rule, or past the end.
+ */
+async function earlyMarksLeftBehind(
+	tx: Db,
+	ownerId: number,
+	current: Item,
+	next: Item
+): Promise<CalDate[]> {
+	if (current.kind === 'income') return [];
+	const settings = await getOwner(tx, ownerId);
+	const marks = await standingPaidMarks(tx, ownerId, [current], settings.timeZone);
+	if (marks.length === 0) return [];
+	const overrides = await listOverrides(tx, ownerId, [current]);
+	const lost: CalDate[] = [];
+	for (const m of marks) {
+		const held = overrides.find((o) => o.originalDate === m.originalDate);
+		const due = held?.action === 'change' && held.date ? held.date : m.originalDate;
+		const now = expand([current], overrides, due, due).find(
+			(o) => o.originalDate === m.originalDate
+		);
+		if (!now || m.paidOn >= now.date) continue;
+		if (!expand([next], overrides, due, due).some((o) => o.originalDate === m.originalDate)) {
+			lost.push(m.originalDate);
+		}
+	}
+	return lost;
+}
+
+/** Why an edit of how a bill repeats was refused, in words ready to show. */
+export const EDIT_REFUSED_EARLY =
+	'A payment of this bill is marked paid early. Take that mark off first, then change how it repeats.';
+
+/**
+ * Replaces an item's fields. Its history (overrides) stays; it never deletes anything. Refused
+ * (`ok: false`, `message` ready to show, nothing saved) when the edit would leave a standing whole
+ * early mark of this item with no payment to count against (TSK-cbf998): its payment would no longer
+ * exist under the new fields (an edit cannot move a due date: that is the change's date or the
+ * original one). Otherwise the paid bill would count nowhere. The check and the write are one step under
+ * the owner lock. `changed` is false when the owner has no such item.
+ */
 export async function updateItem(
 	db: Db,
 	ownerId: number,
 	id: number,
 	item: Omit<Item, 'id'>
-): Promise<boolean> {
-	const acct = await ensureAccount(db, ownerId);
-	const changed = await db
-		.update(scheduleItem)
-		.set({ ...itemToRow(item), updatedAt: new Date().toISOString() })
-		.where(and(eq(scheduleItem.id, id), eq(scheduleItem.accountId, acct.id)))
-		.returning({ id: scheduleItem.id });
-	return changed.length > 0;
+): Promise<{ ok: true; changed: boolean } | { ok: false; message: string }> {
+	return db.transaction(async (tx) => {
+		await lockOwner(tx, ownerId);
+		const current = await getItem(tx, ownerId, id);
+		if (!current) return { ok: true as const, changed: false };
+		if (
+			(await earlyMarksLeftBehind(tx, ownerId, current, { ...item, id: current.id })).length > 0
+		) {
+			return { ok: false as const, message: EDIT_REFUSED_EARLY };
+		}
+		const acct = await ensureAccount(tx, ownerId);
+		const changed = await tx
+			.update(scheduleItem)
+			.set({ ...itemToRow(item), updatedAt: new Date().toISOString() })
+			.where(and(eq(scheduleItem.id, id), eq(scheduleItem.accountId, acct.id)))
+			.returning({ id: scheduleItem.id });
+		return { ok: true as const, changed: changed.length > 0 };
+	});
 }
 
-/** Ends an item on a date, or brings it back with `null`. The row and its history stay. */
+/**
+ * Why an end date was refused, in words ready to show. An end date is compared with a payment's
+ * original (rule) date, so the message names the latest marked payment and the date to end on.
+ */
+export const END_REFUSED_EARLY = (originalDate: CalDate): string =>
+	`The payment first due ${dateText(originalDate)} is marked paid early. End this bill on ${dateText(originalDate)} or later, so it still counts.`;
+
+/**
+ * Ends an item on a date, or brings it back with `null`. The row and its history stay. Refused
+ * (`ok: false`, `message` ready to show, nothing saved) when the end date would leave a whole early
+ * mark with no payment to count against (TSK-cbf998). `changed` is false when the owner has no such
+ * item. Under the owner lock, in one transaction.
+ */
 export async function setItemEnd(
 	db: Db,
 	ownerId: number,
 	id: number,
 	endsOn: CalDate | null
-): Promise<boolean> {
-	const item = await getItem(db, ownerId, id);
-	if (!item) return false;
-	if (endsOn !== null && endsOn < item.startsOn)
-		throw new RangeError('An item cannot end before it starts');
-	const acct = await ensureAccount(db, ownerId);
-	await db
-		.update(scheduleItem)
-		.set({ endsOn, updatedAt: new Date().toISOString() })
-		.where(and(eq(scheduleItem.id, id), eq(scheduleItem.accountId, acct.id)));
-	return true;
+): Promise<{ ok: true; changed: boolean } | { ok: false; message: string }> {
+	return db.transaction(async (tx) => {
+		await lockOwner(tx, ownerId);
+		const item = await getItem(tx, ownerId, id);
+		if (!item) return { ok: true as const, changed: false };
+		if (endsOn !== null && endsOn < item.startsOn)
+			throw new RangeError('An item cannot end before it starts');
+		if (endsOn !== null) {
+			const lost = await earlyMarksLeftBehind(tx, ownerId, item, { ...item, endsOn });
+			if (lost.length > 0) {
+				return { ok: false as const, message: END_REFUSED_EARLY(lost.sort().at(-1)!) };
+			}
+		}
+		const acct = await ensureAccount(tx, ownerId);
+		await tx
+			.update(scheduleItem)
+			.set({ endsOn, updatedAt: new Date().toISOString() })
+			.where(and(eq(scheduleItem.id, id), eq(scheduleItem.accountId, acct.id)));
+		return { ok: true as const, changed: true };
+	});
 }
 
 export type ItemLabels = { group: string | null; optional: boolean };
