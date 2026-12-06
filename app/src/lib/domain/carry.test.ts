@@ -275,7 +275,7 @@ describe('TSK-d69f36 no next payment', () => {
 			i.id === 'gym' ? { ...i, endsOn: d('2026-11-10') } : i
 		);
 		const l = walk({ items: gymEnded, carryAnswers: [answer('gym', '2026-10-20', 3000, 0)] });
-		expect(l.owedAlone).toEqual([
+		expect(l.owedAlone).toMatchObject([
 			{ itemId: 'gym', name: 'Gym', amount: 3000, from: d('2026-10-20') }
 		]);
 	});
@@ -349,7 +349,7 @@ describe('TSK-d69f36 an answer whose payment vanished still stands', () => {
 			i.id === 'gym' ? { ...i, endsOn: d('2026-10-10') } : i
 		);
 		const l = walk({ items: ended, carryAnswers: [answer('gym', '2026-10-20', 3000, 0)] });
-		expect(l.owedAlone).toEqual([
+		expect(l.owedAlone).toMatchObject([
 			{ itemId: 'gym', name: 'Gym', amount: 3000, from: d('2026-10-20') }
 		]);
 	});
@@ -527,5 +527,82 @@ describe('TSK-d69f36 an answered payment that had a part and then vanished', () 
 			carryAnswers: [answer('phone', '2026-10-25', 3000, 0, '2026-10-30T12:00:00Z')]
 		});
 		expect(l.owedAlone.map((o) => o.amount)).toEqual([3000]);
+	});
+});
+
+describe('TSK-068ff0 where a carry came from, so a later answer can settle it', () => {
+	it('a chain: the source is the latest answer, Oct 25 (not Sep 25)', () => {
+		const sep = answer('phone', '2026-09-25', 5000, 2000, '2026-09-26T12:00:00Z');
+		const oct = answer('phone', '2026-10-25', 8000, 0, '2026-10-26T12:00:00Z');
+		const e = at(walk({ carryAnswers: [sep, oct] }), 'phone', '2026-11-25')!;
+		expect(e.carrySource).toEqual({
+			itemId: 'phone',
+			originalDate: d('2026-10-25'),
+			answeredAt: '2026-10-26T12:00:00Z',
+			asked: 8000,
+			paid: 0
+		});
+		expect(e.carriedFrom).toBe(d('2026-09-25'));
+		// Oct 25 itself had Sep 25's carry in, so its source is the Sep 25 answer.
+		expect(at(walk({ carryAnswers: [sep, oct] }), 'phone', '2026-10-25')!.carrySource).toEqual({
+			itemId: 'phone',
+			originalDate: d('2026-09-25'),
+			answeredAt: '2026-09-26T12:00:00Z',
+			asked: 5000,
+			paid: 2000
+		});
+	});
+
+	it('a vanished answer is a source: Oct 25 skipped after its answer, Nov 25 has it as source', () => {
+		const skipOct: Override = { itemId: 'phone', originalDate: d('2026-10-25'), action: 'skip' };
+		const e = at(
+			walk({
+				overrides: [skipOct],
+				carryAnswers: [answer('phone', '2026-10-25', 5000, 2000, '2026-10-26T12:00:00Z')]
+			}),
+			'phone',
+			'2026-11-25'
+		)!;
+		expect(e.carrySource).toEqual({
+			itemId: 'phone',
+			originalDate: d('2026-10-25'),
+			answeredAt: '2026-10-26T12:00:00Z',
+			asked: 5000,
+			paid: 2000
+		});
+	});
+
+	it('owed alone: the source is the last answer that carried it', () => {
+		const ended: Item[] = earlyItems.map((i) =>
+			i.id === 'gym' ? { ...i, endsOn: d('2026-11-10') } : i
+		);
+		const l = walk({
+			items: ended,
+			carryAnswers: [answer('gym', '2026-10-20', 3000, 0, '2026-10-25T12:00:00Z')]
+		});
+		expect(l.owedAlone[0].source).toEqual({
+			itemId: 'gym',
+			originalDate: d('2026-10-20'),
+			answeredAt: '2026-10-25T12:00:00Z',
+			asked: 3000,
+			paid: 0
+		});
+	});
+});
+
+describe('TSK-068ff0 answering the source payment again settles a held carry', () => {
+	// Oct 25 asked 5000, paid 2000: 3000 carries into Nov 25. A later update answers Oct 25 again
+	// with the same asked and paid = the old paid plus what is paid now.
+	const carried = (paid: number) =>
+		at(
+			walk({ carryAnswers: [answer('phone', '2026-10-25', 5000, paid, '2026-11-20T12:00:00Z')] }),
+			'phone',
+			'2026-11-25'
+		)?.carriedIn ?? 0;
+
+	it('paid 2000 leaves 3000; re-answered paid 3000 leaves 2000; paid 5000 leaves 0', () => {
+		expect(carried(2000)).toBe(3000);
+		expect(carried(3000)).toBe(2000);
+		expect(carried(5000)).toBe(0);
 	});
 });
