@@ -651,7 +651,7 @@ with that bill's next payment and stays held back by the number.
 
 **Epics.** [[Part Payments Carry Forward]] — 7 tasks, 19 points · [[AI Providers Spike]] — 2 tasks,
 5 points · [[This Paycheck On The Plan]] — 3 tasks, 6 points · [[Got My Pay Early]] — 3 tasks, 7
-points. 37 points.
+points · [[Paid From Somewhere Else]] — 4 tasks, 12 points. 49 points.
 
 > [!note] Added 2026-12-07, at the owner's request
 > Two small epics joined the phase while it was built. [[This Paycheck On The Plan]]: on a day that
@@ -659,6 +659,11 @@ points. 37 points.
 > it ("is that normal?"). [[Got My Pay Early]]: pay that lands before its day had to be moved by hand
 > before a payday update. Neither needs new data. They add 13 points to the phase, so Phase 15 starts
 > later by that much; nothing else is dropped for them.
+>
+> Later the same day, a third: [[Paid From Somewhere Else]]. The owner asked that a bill paid early
+> on Home change "safe to spend" and "short by". From the account the number follows it cannot
+> without counting the bill twice (ADR-0020), so the owner chose to be asked where the money came
+> from. 12 more points, and an additive migration (0011); Phase 15 starts later again by that much.
 
 > [!note] Status 2026-12-07 — in progress, built and tested
 > Built on branch `phase-14-part-payments`, on top of Phase 13. Every part-payment task is done:
@@ -676,6 +681,7 @@ points. 37 points.
 - [ ] A written decision says how Payday calls Gemini, OpenAI and Claude with a person's key, with a real call's answers checked. — the decision is written (ADR-0035, amended 2026-12-06); the real call waits for a working AI key
 - [ ] On a day that is not payday, the Plan opens with "This paycheck", and a bill paid early on Home shows paid there, with and without JavaScript.
 - [ ] One tap on the payday update's first page moves pay that came early to today, and Undo on the pay's page puts it back.
+- [ ] A bill due before the next payday, paid early from somewhere else, raises the number and lowers "short by" by what was paid; paid from the account, the number stays; the payday update agrees with both.
 
 **Demo.** "I paid half my electric bill early: it says 7,500 left. I could not pay the rest, and my
 next electric bill shows 15,000 plus 7,500 from before."

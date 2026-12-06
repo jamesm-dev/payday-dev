@@ -46,7 +46,7 @@ status: active
 | [[Handwritten Paycheck List]] | [[Paid Optional And Grouped Bills]], [[Paycheck List Export]] | 4 |
 | [[Five Second Quick Add]] | [[Daily Expense Log]], [[Expenses At Check-In]] | 5 |
 | [[Pay Rhythm Setting]] | [[Paydays From Any Pay Rhythm]], [[Choose How Often You Are Paid]] | 7 |
-| [[Pay A Bill Early]] | [[Early Payments Count Once]] | 7 |
+| [[Pay A Bill Early]] | [[Early Payments Count Once]], [[Paid From Somewhere Else]] | 7, 14 |
 | [[Found In Search]] | [[Public Home Page]], [[Product Landing Page]] | 8, 10 |
 | [[Many People On One Site]] | [[Every Budget Has Its Owner]], [[Sign Up With Email And Password]], [[Your Account And Your Data]], [[Product Landing Page]], [[Continue With Google]] | 9, 10, 12 |
 | [[Offline Use With Sync]] | [[Offline Number And Expenses]] | 11 |
@@ -77,7 +77,7 @@ status: active
 | 11 | verified | Built and verified 2026-11-16 on `phase-11-offline` (ADR-0029); left: a real iPhone with no signal |
 | 12 | verified | Live switched off since deploy 6afa417b; left: the owner turns it on and signs in |
 | 13 | verified | Verified 2026-12-07 on `email-first-signin`, pull request #13 open; left: the owner signs in on the live site through the email step |
-| 14 | in-progress | [[Part Payments Carry Forward]] done on `phase-14-part-payments`, 2026-12-07; added the same day: [[This Paycheck On The Plan]] and [[Got My Pay Early]]; left: those two, the spike's real call, which needs a working AI key, and no live number moving at the deploy |
+| 14 | in-progress | [[Part Payments Carry Forward]] done on `phase-14-part-payments`, 2026-12-07; added the same day: [[This Paycheck On The Plan]], [[Got My Pay Early]] and [[Paid From Somewhere Else]]; left: those two, the spike's real call, which needs a working AI key, and no live number moving at the deploy |
 | 15 | planned | Shaped 2026-12-06: tags and savings goals |
 | 16 | planned | Shaped 2026-12-06: the Analytics page and the loans' progress |
 | 17 | planned | Shaped 2026-12-06: each person's own AI key, the tips and the chat |
@@ -97,7 +97,7 @@ key: [[Gemini Free Allowance Spike]], [[Chat Privacy And Limits]]. Done: [[Sched
 [[Early Payments Count Once]], [[Product Landing Page]], [[Every Budget Has Its Owner]],
 [[Sign Up With Email And Password]], [[Your Account And Your Data]],
 [[Offline Number And Expenses]], [[Part Payments Carry Forward]]. Built and switched off, waiting for the owner: [[Continue With Google]].
-Planned: [[This Paycheck On The Plan]], [[Got My Pay Early]], [[Tag Bills And Expenses]], [[Savings Goals And Deposits]], [[Analytics And Where The Money Goes]],
+Planned: [[This Paycheck On The Plan]], [[Got My Pay Early]], [[Paid From Somewhere Else]], [[Tag Bills And Expenses]], [[Savings Goals And Deposits]], [[Analytics And Where The Money Goes]],
 [[Loan Progress Charts]], [[Your Own AI Key]], [[Insights From Your Own Numbers]],
 [[Ask Payday Chat]].
 

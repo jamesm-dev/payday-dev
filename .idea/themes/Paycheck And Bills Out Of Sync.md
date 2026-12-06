@@ -58,6 +58,7 @@ to its next payment.
 | [[Part Payments Carry Forward]] | 14 |
 | [[This Paycheck On The Plan]] | 14 |
 | [[Got My Pay Early]] | 14 |
+| [[Paid From Somewhere Else]] | 14 |
 
 ## Open questions
 

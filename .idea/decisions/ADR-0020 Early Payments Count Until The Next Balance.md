@@ -1,7 +1,7 @@
 ---
 title: ADR-0020 Early Payments Count Until The Next Balance
 created: 2026-11-15
-updated: 2026-12-06
+updated: 2026-12-07
 tags: [adr, decision]
 status: accepted
 decision: Early-paid bills leave the number at once
@@ -73,3 +73,14 @@ now" and "only a label".
 >   to how the bill repeats that would move or remove a payment marked paid early. Ending a bill
 >   before such a payment is refused with the date to end on instead, since taking the mark off
 >   and then ending would leave the same hole.
+
+> [!note] Amended 2026-12-07, at the owner's request
+> - **Where the money came from.** "Paid early" asks it: the account Payday follows (the default,
+>   and every mark and part made before this amendment) or somewhere else, such as cash, another
+>   account or a wallet. From the account, everything above holds. From somewhere else, the payment
+>   is still paid (no longer reserved or saved for, ticked at the payday update), but nothing comes
+>   off the number for it and the payday update does not subtract it from what the account should
+>   hold: that money never left the account. So a bill due before the next payday, paid from
+>   somewhere else, raises the number by what was paid and lowers "short by" by the same. The owner
+>   asked that paying early on Home move those numbers; from the account it cannot without counting
+>   the bill twice, and of three ways offered the owner chose this one. See [[Paid From Somewhere Else]].

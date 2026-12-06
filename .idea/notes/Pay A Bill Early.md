@@ -1,7 +1,7 @@
 ---
 title: Pay A Bill Early
 created: 2026-11-15
-updated: 2026-11-15
+updated: 2026-12-07
 tags: [idea, paycheck-and-bills]
 status: committed
 theme: Paycheck And Bills Out Of Sync
@@ -9,7 +9,7 @@ horizon: now
 impact: 4
 effort: 3
 confidence: 3
-epic: [Early Payments Count Once]
+epic: [Early Payments Count Once, Paid From Somewhere Else]
 ---
 
 # Pay A Bill Early
