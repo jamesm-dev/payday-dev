@@ -59,6 +59,10 @@ async function person(id: number) {
 	await db.insert(owner).values(ownerRow(id));
 	await restoreBackup(db, id, FIXTURE);
 	await saveRegion(db, id, 'USD', 'UTC');
+	// A part paid early on one of their bills (ADR-0034).
+	await db.execute(
+		sql`insert into payday.paid_part (item_id, original_date, amount_minor) select min(id), '2027-01-01', 100 from payday.schedule_item where account_id in (select id from payday.account where owner_id = ${id})`
+	);
 	await addPasskey(
 		db,
 		id,
@@ -176,6 +180,10 @@ const TABLES: Record<string, { kind: Kind; tied: (i: Ids) => Sql }> = {
 	paid_mark: {
 		kind: 'child of an owner-keyed row',
 		tied: (i) => sql`select count(*) from payday.paid_mark where item_id in (${inList(i.items)})`
+	},
+	paid_part: {
+		kind: 'child of an owner-keyed row',
+		tied: (i) => sql`select count(*) from payday.paid_part where item_id in (${inList(i.items)})`
 	},
 	occurrence_override: {
 		kind: 'child of an owner-keyed row',

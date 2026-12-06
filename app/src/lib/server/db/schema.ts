@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
 	bigint,
 	boolean,
+	check,
 	customType,
 	date,
 	index,
@@ -326,6 +327,27 @@ export const paidMark = payday.table(
 	(t) => [uniqueIndex('paid_mark_occurrence').on(t.itemId, t.originalDate)]
 );
 
+/**
+ * One part of a payment the owner paid early (ADR-0034): how much, and when. A payment may have
+ * several; they never add up to more than is due. Whole-payment marks stay in `paid_mark`, so the
+ * code that ran before this table still works against it.
+ */
+export const paidPart = payday.table(
+	'paid_part',
+	{
+		id: id(),
+		itemId: integer('item_id').notNull(),
+		originalDate: day('original_date').notNull(),
+		/** Always above zero. */
+		amountMinor: money('amount_minor').notNull(),
+		markedAt: text('marked_at').notNull().default(now)
+	},
+	(t) => [
+		index('paid_part_occurrence').on(t.itemId, t.originalDate),
+		check('paid_part_amount_positive', sql`${t.amountMinor} > 0`)
+	]
+);
+
 /** One occurrence skipped or changed, without changing its rule. */
 export const occurrenceOverride = payday.table(
 	'occurrence_override',
@@ -393,9 +415,17 @@ export const paymentConfirmation = payday.table(
 		dueDate: day('due_date').notNull(),
 		amountMinor: money('amount_minor').notNull(),
 		/** paid | missed */
-		status: text('status').notNull()
+		status: text('status').notNull(),
+		/**
+		 * How much of it went out, set only on a Phase 14 part answer (stored as `missed`, so code from
+		 * before reads it as not paid, which errs low). Null on every other answer.
+		 */
+		paidMinor: money('paid_minor'),
+		/** Phase 14 answers carry what is unpaid into the next payment (ADR-0034); false on every older row. */
+		carries: boolean('carries').notNull().default(false)
 	},
 	(t) => [
+		check('payment_confirmation_paid_positive', sql`${t.paidMinor} is null or ${t.paidMinor} > 0`),
 		uniqueIndex('payment_confirmation_occurrence').on(t.checkInId, t.itemId, t.originalDate),
 		index('payment_confirmation_item').on(t.itemId, t.originalDate)
 	]

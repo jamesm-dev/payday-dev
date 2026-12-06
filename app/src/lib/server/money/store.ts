@@ -5,12 +5,23 @@
  * built on a guess is worse than no number.
  */
 import { error } from '@sveltejs/kit';
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { ledger, leftOn } from '#lib/domain/carry.ts';
 import { parseCalDate, todayIn, type CalDate } from '#lib/domain/dates.ts';
 import { minor, type Minor } from '#lib/domain/money.ts';
 import { groupKey } from '#lib/domain/paycheckList.ts';
 import { earlyPayments } from '#lib/domain/safeToSpend.ts';
-import type { Item, Override, PaidMark, Rule } from '#lib/domain/schedule.ts';
+import {
+	expand,
+	type CarryAnswer,
+	type Item,
+	type Occurrence,
+	type Override,
+	type PaidMark,
+	type PaidPart,
+	type Rule
+} from '#lib/domain/schedule.ts';
+import { moneyText } from '#lib/format.ts';
 import { lockOwner, OWNER_GONE } from '#lib/server/db/lock.ts';
 import type { Db } from '#lib/server/db/open.ts';
 import {
@@ -19,6 +30,7 @@ import {
 	occurrenceOverride,
 	owner,
 	paidMark,
+	paidPart,
 	paymentConfirmation,
 	scheduleItem
 } from '#lib/server/db/schema.ts';
@@ -388,12 +400,18 @@ export async function listPaidMarks(db: Db, items: readonly Item[]): Promise<Map
 	return new Map(rows.map((m) => [occurrenceKey(String(m.itemId), m.originalDate), m.markedAt]));
 }
 
-/** The latest finished check-in's answer on each occurrence, by `itemId|originalDate`. */
-async function latestAnswers(
+type AnswerRow = typeof paymentConfirmation.$inferSelect;
+
+/**
+ * The latest answer on each payment among the owner's FINISHED check-ins, by `itemId|originalDate`:
+ * ordered by when the check-in finished, then its id. The one place "latest" is decided, so the
+ * readers of answers (`listOutstanding`, `listCarryAnswers`, `latestAnswers`) never disagree.
+ */
+export async function latestFinishedAnswers(
 	db: Db,
 	ownerId: number
-): Promise<Map<string, { at: string; paid: boolean }>> {
-	const latest = new Map<string, { at: string; paid: boolean }>();
+): Promise<Map<string, { pc: AnswerRow; finishedAt: string }>> {
+	const latest = new Map<string, { pc: AnswerRow; finishedAt: string }>();
 	const answered = await db
 		.select({ pc: paymentConfirmation, finishedAt: checkIn.finishedAt })
 		.from(paymentConfirmation)
@@ -402,8 +420,29 @@ async function latestAnswers(
 		.orderBy(checkIn.finishedAt, checkIn.id);
 	for (const { pc, finishedAt } of answered) {
 		latest.set(occurrenceKey(String(pc.itemId), pc.originalDate), {
-			at: finishedAt ?? '',
-			paid: pc.status === 'paid'
+			pc,
+			finishedAt: finishedAt ?? ''
+		});
+	}
+	return latest;
+}
+
+/** The latest finished check-in's answer on each occurrence, by `itemId|originalDate`. */
+async function latestAnswers(
+	db: Db,
+	ownerId: number
+): Promise<Map<string, { at: string; paid: boolean; missed: boolean; carries: boolean }>> {
+	const latest = new Map<
+		string,
+		{ at: string; paid: boolean; missed: boolean; carries: boolean }
+	>();
+	for (const [key, { pc, finishedAt }] of await latestFinishedAnswers(db, ownerId)) {
+		latest.set(key, {
+			at: finishedAt,
+			// A part answer is stored as `missed` with `paid_minor` set: never counted as paid here.
+			paid: pc.status === 'paid' && pc.paidMinor === null,
+			missed: pc.status === 'missed',
+			carries: pc.carries
 		});
 	}
 	return latest;
@@ -421,7 +460,9 @@ export async function paidOccurrences(
 	const latest = await latestAnswers(db, ownerId);
 	for (const [key, markedAt] of await listPaidMarks(db, items)) {
 		const answer = latest.get(key);
-		if (!answer || markedAt > answer.at) latest.set(key, { at: markedAt, paid: true });
+		if (!answer || markedAt > answer.at) {
+			latest.set(key, { at: markedAt, paid: true, missed: false, carries: false });
+		}
 	}
 	return new Set([...latest].filter(([, v]) => v.paid).map(([key]) => key));
 }
@@ -459,6 +500,217 @@ export async function standingPaidMarks(
 	);
 }
 
+// ---- Paid parts ----
+
+export type PartResult = { ok: true; id: number } | { ok: false; message: string };
+
+const NO_SUCH_PAYMENT = 'That payment could not be found. Go back and try again.';
+const PART_NOT_EARLY = 'This payment is due today or has passed, so it cannot be paid early.';
+const PART_WHOLE_MARK = 'This one is marked paid early. Tap Undo paid early on the plan first.';
+export const PART_STALE = 'This was already updated. Check the amount and try again.';
+
+/** Why a skip or a move was refused while parts stand, in words ready to show. */
+export const SKIP_REFUSED_PART =
+	'Part of this one is marked paid early. Take that part off the plan first.';
+export const MOVE_REFUSED_PART =
+	'Part of this one is marked paid early, so its date cannot move. Take that part off the plan first.';
+
+/** Every old "did not go out" answer still standing, by `itemId|originalDate`: the engine's `missed`. */
+async function oldMissedKeys(db: Db, ownerId: number): Promise<Set<string>> {
+	const answers = await latestAnswers(db, ownerId);
+	return new Set([...answers].filter(([, a]) => a.missed && !a.carries).map(([key]) => key));
+}
+
+/**
+ * How much is left to pay on one occurrence right now, worked out by the engine's walk from the
+ * owner's parts, standing marks and carry answers: never by arithmetic here.
+ */
+async function leftNow(
+	db: Db,
+	ownerId: number,
+	item: Item,
+	overrides: readonly Override[],
+	today: CalDate,
+	timeZone: string | null,
+	occurrence: Occurrence
+): Promise<Minor> {
+	const walk = ledger({
+		items: [item],
+		overrides,
+		today,
+		paidParts: await listPaidParts(db, ownerId, [item], timeZone),
+		paidMarks: await standingPaidMarks(db, ownerId, [item], timeZone),
+		carryAnswers: await listCarryAnswers(db, ownerId, [item]),
+		missed: await oldMissedKeys(db, ownerId)
+	});
+	return leftOn(walk, occurrence);
+}
+
+/**
+ * Pays part of one payment early (ADR-0034). `shownLeft` is what the page showed as left: if it is
+ * no longer what is left, nothing is saved, so a double tap or a stale page cannot pay twice. Under
+ * the owner lock, so the check and the write are one step.
+ */
+export async function addPaidPart(
+	db: Db,
+	ownerId: number,
+	input: { itemId: number; originalDate: CalDate; amount: Minor; shownLeft: Minor },
+	now: Date
+): Promise<PartResult> {
+	const refuse = (message: string): PartResult => ({ ok: false, message });
+	return db.transaction(async (tx) => {
+		await lockOwner(tx, ownerId);
+		const item = await getItem(tx, ownerId, input.itemId);
+		if (!item || item.kind === 'income') return refuse(NO_SUCH_PAYMENT);
+		const settings = await getOwner(tx, ownerId);
+		const overrides = await listOverrides(tx, ownerId, [item]);
+		// The occurrence is found where its change put it, as `earlyPayments` finds a marked one.
+		const change = overrides.find((o) => o.originalDate === input.originalDate);
+		const due = change?.action === 'change' && change.date ? change.date : input.originalDate;
+		const occurrence = expand([item], overrides, due, due).find(
+			(o) => o.originalDate === input.originalDate
+		);
+		if (!occurrence) return refuse(NO_SUCH_PAYMENT);
+		if (ownerToday(settings, now) >= occurrence.date) return refuse(PART_NOT_EARLY);
+		const marks = await standingPaidMarks(tx, ownerId, [item], settings.timeZone);
+		if (marks.some((m) => m.originalDate === input.originalDate)) return refuse(PART_WHOLE_MARK);
+		if (!Number.isSafeInteger(input.amount) || input.amount <= 0) {
+			return refuse('Enter an amount above zero.');
+		}
+		const left = await leftNow(
+			tx,
+			ownerId,
+			item,
+			overrides,
+			ownerToday(settings, now),
+			settings.timeZone,
+			occurrence
+		);
+		if (input.shownLeft !== left) return refuse(PART_STALE);
+		if (left <= 0) return refuse('Nothing is left to pay on this one.');
+		if (input.amount > left) {
+			return refuse(`That is more than is left (${moneyText(left, settings.currency)}).`);
+		}
+		const [row] = await tx
+			.insert(paidPart)
+			.values({
+				itemId: input.itemId,
+				originalDate: input.originalDate,
+				amountMinor: input.amount,
+				markedAt: now.toISOString()
+			})
+			.returning({ id: paidPart.id });
+		return { ok: true as const, id: row.id };
+	});
+}
+
+export const PART_REMOVE_PAST =
+	'This payment is due today or has passed, so this part can’t be taken off.';
+export const PART_REMOVE_ANSWERED =
+	'This payment was already answered at a payday update, so this part can’t be taken off.';
+
+/**
+ * Takes one part off, if it is the owner's own and can still be taken back honestly: the payment
+ * is still ahead (owner's zone) and no finished payday update has answered it (that update's
+ * `asked` was worked out after the part). Otherwise nothing changes and the reason is returned.
+ */
+export async function removePaidPart(
+	db: Db,
+	ownerId: number,
+	partId: number,
+	now: Date
+): Promise<{ ok: true } | { ok: false; message: string }> {
+	return db.transaction(async (tx) => {
+		await lockOwner(tx, ownerId);
+		const [part] = await tx.select().from(paidPart).where(eq(paidPart.id, partId));
+		const item = part ? await getItem(tx, ownerId, part.itemId) : null;
+		if (!part || !item) return { ok: false as const, message: NO_SUCH_PAYMENT };
+		const settings = await getOwner(tx, ownerId);
+		const overrides = await listOverrides(tx, ownerId, [item]);
+		const originalDate = parseCalDate(part.originalDate);
+		const change = overrides.find((o) => o.originalDate === originalDate);
+		const due = change?.action === 'change' && change.date ? change.date : originalDate;
+		const occurrence = expand([item], overrides, due, due).find(
+			(o) => o.originalDate === originalDate
+		);
+		// A payment that no longer exists (its bill ended or its repeat changed) can still have its
+		// part taken off, unless an update answered it: the person is saying it was not paid after all.
+		if (occurrence && ownerToday(settings, now) >= occurrence.date) {
+			return { ok: false as const, message: PART_REMOVE_PAST };
+		}
+		const answered = (await latestAnswers(tx, ownerId)).has(
+			occurrenceKey(String(part.itemId), part.originalDate)
+		);
+		if (answered) return { ok: false as const, message: PART_REMOVE_ANSWERED };
+		await tx.delete(paidPart).where(eq(paidPart.id, partId));
+		return { ok: true as const };
+	});
+}
+
+/**
+ * The parts paid early, as the engine reads them: `paidOn` is the day each was made in the owner's
+ * time zone (UTC until they have chosen one). Parts always stand: a later payday-update answer does
+ * not drop them, because what it asked was worked out after them. In the order they were made.
+ */
+export async function listPaidParts(
+	db: Db,
+	_ownerId: number,
+	items: readonly Item[],
+	timeZone: string | null
+): Promise<PaidPart[]> {
+	const ids = items.map((i) => Number(i.id));
+	if (ids.length === 0) return [];
+	const rows = await db
+		.select()
+		.from(paidPart)
+		.where(inArray(paidPart.itemId, ids))
+		.orderBy(asc(paidPart.markedAt), asc(paidPart.id));
+	return rows.map((p) => ({
+		id: String(p.id),
+		itemId: String(p.itemId),
+		originalDate: parseCalDate(p.originalDate),
+		amount: minor(p.amountMinor),
+		paidOn: todayIn(timeZone ?? 'UTC', new Date(p.markedAt)),
+		markedAt: p.markedAt
+	}));
+}
+
+/**
+ * The payday-update answers given from Phase 14 on, as the engine reads them. Only finished
+ * check-ins count, and the latest answer for a payment wins (the order `latestAnswers` uses): when
+ * that latest answer is an old one (`carries` false), the payment has no carry answer. `asked` is
+ * what the update showed as left; `paid` is all of it for "paid", the part for a part answer and 0 for
+ * "not paid". A part answer is stored as status `missed` with `paid_minor` set, so an older version of
+ * the code reading it sees "did not go out" and errs low.
+ */
+export async function listCarryAnswers(
+	db: Db,
+	ownerId: number,
+	items: readonly Item[]
+): Promise<CarryAnswer[]> {
+	const known = new Set(items.map((i) => Number(i.id)));
+	if (known.size === 0) return [];
+	const out: CarryAnswer[] = [];
+	for (const { pc, finishedAt: at } of (await latestFinishedAnswers(db, ownerId)).values()) {
+		if (!pc.carries || !known.has(pc.itemId)) continue;
+		const paid =
+			pc.status === 'paid' ? pc.amountMinor : Math.min(pc.paidMinor ?? 0, pc.amountMinor);
+		out.push({
+			itemId: String(pc.itemId),
+			originalDate: parseCalDate(pc.originalDate),
+			asked: minor(pc.amountMinor),
+			paid: minor(paid),
+			answeredAt: at
+		});
+	}
+	return out.sort(
+		(a, b) =>
+			a.answeredAt.localeCompare(b.answeredAt) ||
+			Number(a.itemId) - Number(b.itemId) ||
+			a.originalDate.localeCompare(b.originalDate)
+	);
+}
+
 // ---- Overrides ----
 
 export async function listOverrides(
@@ -484,6 +736,7 @@ export const SKIP_REFUSED_EARLY =
  * is refused (`ok: false`, `message` ready to show) while the occurrence has a standing paid-early
  * mark: the money has left the account, and a skip would make the engine ignore the mark and put it
  * back in the number (ADR-0009: too high). The owner takes the mark off first. A change is allowed.
+ * The same holds for a skip, or a change of date, while parts stand on the occurrence (ADR-0034).
  */
 export async function setOverride(
 	db: Db,
@@ -507,6 +760,25 @@ export async function setOverride(
 				return { ok: false as const, message: SKIP_REFUSED_EARLY };
 			}
 		}
+		// Parts stand on the payment as the whole mark does, so the payment may neither vanish nor
+		// move out from under them (the parts count only before the due date).
+		const [part] = await tx
+			.select({ id: paidPart.id })
+			.from(paidPart)
+			.where(and(eq(paidPart.itemId, itemId), eq(paidPart.originalDate, input.originalDate)))
+			.limit(1);
+		if (part) {
+			if (input.action === 'skip') return { ok: false as const, message: SKIP_REFUSED_PART };
+			// The save writes `input.date`, or none (the rule's date) when it is left out, so a change
+			// with no date moves a moved payment back: always compare where it would end up.
+			const held = (await listOverrides(tx, ownerId, [item])).find(
+				(o) => o.originalDate === input.originalDate
+			);
+			const currentDue = held?.action === 'change' && held.date ? held.date : input.originalDate;
+			if ((input.date ?? input.originalDate) !== currentDue) {
+				return { ok: false as const, message: MOVE_REFUSED_PART };
+			}
+		}
 		await tx
 			.insert(occurrenceOverride)
 			.values(row)
@@ -518,21 +790,43 @@ export async function setOverride(
 	});
 }
 
-/** Undo: the occurrence goes back to what its rule says. */
+/**
+ * Undo: the occurrence goes back to what its rule says. Refused (`ok: false`, `message` ready to
+ * show) when that would move a payment that has parts on it back to its rule date. The check and the
+ * delete are one step under the owner lock. `removed` is false when there was nothing to undo.
+ */
 export async function removeOverride(
 	db: Db,
 	ownerId: number,
 	itemId: number,
 	originalDate: CalDate
-): Promise<boolean> {
-	if (!(await getItem(db, ownerId, itemId))) return false;
-	const removed = await db
-		.delete(occurrenceOverride)
-		.where(
-			and(eq(occurrenceOverride.itemId, itemId), eq(occurrenceOverride.originalDate, originalDate))
-		)
-		.returning({ id: occurrenceOverride.id });
-	return removed.length > 0;
+): Promise<{ ok: true; removed: boolean } | { ok: false; message: string }> {
+	return db.transaction(async (tx) => {
+		await lockOwner(tx, ownerId);
+		const item = await getItem(tx, ownerId, itemId);
+		if (!item) return { ok: true as const, removed: false };
+		const held = (await listOverrides(tx, ownerId, [item])).find(
+			(o) => o.originalDate === originalDate
+		);
+		if (held?.action === 'change' && held.date && held.date !== originalDate) {
+			const [part] = await tx
+				.select({ id: paidPart.id })
+				.from(paidPart)
+				.where(and(eq(paidPart.itemId, itemId), eq(paidPart.originalDate, originalDate)))
+				.limit(1);
+			if (part) return { ok: false as const, message: MOVE_REFUSED_PART };
+		}
+		const removed = await tx
+			.delete(occurrenceOverride)
+			.where(
+				and(
+					eq(occurrenceOverride.itemId, itemId),
+					eq(occurrenceOverride.originalDate, originalDate)
+				)
+			)
+			.returning({ id: occurrenceOverride.id });
+		return { ok: true as const, removed: removed.length > 0 };
+	});
 }
 
 // ---- Everything the number needs ----

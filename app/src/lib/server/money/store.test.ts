@@ -328,8 +328,8 @@ describe('TSK-92B79F an occurrence is skipped or changed without touching its ru
 		expect(await listOverrides(db, 1)).toHaveLength(1);
 		expect(await dates()).toEqual(['2026-03-28 130000']);
 
-		expect(await removeOverride(db, 1, id, d('2026-03-31'))).toBe(true);
-		expect(await removeOverride(db, 1, id, d('2026-03-31'))).toBe(false);
+		expect(await removeOverride(db, 1, id, d('2026-03-31'))).toEqual({ ok: true, removed: true });
+		expect(await removeOverride(db, 1, id, d('2026-03-31'))).toEqual({ ok: true, removed: false });
 		expect(await dates()).toEqual(['2026-03-31 120000']);
 		// The rule itself was never touched.
 		expect(await getItem(db, 1, id)).toEqual(item);
@@ -340,7 +340,7 @@ describe('TSK-92B79F an occurrence is skipped or changed without touching its ru
 		await expect(
 			setOverride(db, 1, 42, { action: 'skip', originalDate: d('2026-03-31') })
 		).rejects.toThrow();
-		expect(await removeOverride(db, 1, 42, d('2026-03-31'))).toBe(false);
+		expect(await removeOverride(db, 1, 42, d('2026-03-31'))).toEqual({ ok: true, removed: false });
 	});
 });
 

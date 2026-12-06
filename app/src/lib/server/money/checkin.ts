@@ -32,7 +32,14 @@ import {
 	type LoanExpectation
 } from './loans.ts';
 import { countingExpenses } from './expenses.ts';
-import { ensureAccount, loadPlan, setBalance, standingPaidMarks, type Plan } from './store.ts';
+import {
+	ensureAccount,
+	latestFinishedAnswers,
+	loadPlan,
+	setBalance,
+	standingPaidMarks,
+	type Plan
+} from './store.ts';
 
 export const CHECKIN_STEPS = [
 	'pay',
@@ -69,18 +76,12 @@ export async function listOutstanding(
 	ownerId: number,
 	items: readonly Item[]
 ): Promise<Occurrence[]> {
-	const rows = await db
-		.select({ pc: paymentConfirmation, checkInId: checkIn.id })
-		.from(paymentConfirmation)
-		.innerJoin(checkIn, eq(checkIn.id, paymentConfirmation.checkInId))
-		.where(and(eq(checkIn.ownerId, ownerId), isNotNull(checkIn.finishedAt)))
-		.orderBy(checkIn.id);
-	const latest = new Map<string, (typeof rows)[number]['pc']>();
-	for (const { pc } of rows) latest.set(occurrenceKey(String(pc.itemId), pc.originalDate), pc);
-
 	const out: Occurrence[] = [];
-	for (const pc of latest.values()) {
+	for (const { pc } of (await latestFinishedAnswers(db, ownerId)).values()) {
 		if (pc.status !== 'missed') continue;
+		// A Phase 14 answer reaches the engine as a carry answer (`listCarryAnswers`); counting it here
+		// too would hold one unpaid amount back twice. It still wins over an older row for its payment.
+		if (pc.carries) continue;
 		const item = items.find((i) => i.id === String(pc.itemId));
 		out.push({
 			itemId: String(pc.itemId),

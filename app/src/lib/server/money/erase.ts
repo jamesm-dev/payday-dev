@@ -1,6 +1,6 @@
 /**
  * Start over: deletes the owner's budget and puts them back at the start of first-run setup. The
- * account, its schedule and balance, every override and paid mark, every logged expense, every check-in and what it
+ * account, its schedule and balance, every override, paid mark and paid part, every logged expense, every check-in and what it
  * confirmed, every loan and its balances all go, in one transaction: either
  * all of it is gone or none of it is.
  *
@@ -24,6 +24,7 @@ import {
 	occurrenceOverride,
 	owner,
 	paidMark,
+	paidPart,
 	paymentConfirmation,
 	scheduleItem
 } from '#lib/server/db/schema.ts';
@@ -99,6 +100,7 @@ export async function eraseBudgetIn(tx: Tx, ownerId: number, sessionId?: string)
 		);
 	await tx.delete(expense).where(eq(expense.ownerId, ownerId));
 	await tx.delete(paidMark).where(inArray(paidMark.itemId, items));
+	await tx.delete(paidPart).where(inArray(paidPart.itemId, items));
 	await tx.delete(occurrenceOverride).where(inArray(occurrenceOverride.itemId, items));
 	const loansGone = await tx
 		.delete(loan)

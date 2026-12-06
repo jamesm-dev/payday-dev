@@ -1,7 +1,7 @@
 /**
  * A full backup: the owner's whole budget as one JSON document, and restoring one. It covers exactly
  * what Start over deletes (erase.ts): the account and its balance, the schedule, every override and
- * paid mark, every logged expense, every check-in and what it confirmed, every loan and its balances,
+ * paid mark and paid part, every logged expense, every check-in and what it confirmed, every loan and its balances,
  * and the budget settings (currency, time zone, setup step, reminder time).
  *
  * Never in it: the password, devices (passkeys), recovery codes or sessions. Those are sign-in,
@@ -18,6 +18,8 @@
  * Version 3 says whose budget it is: `backupId`, the exporting person's random id (owner.backup_id).
  * A restore refuses a version 3 file that is another person's, before anything is changed. Versions
  * 1 and 2 carry no marker and restore into whoever restores them.
+ * Version 4 adds every early part (`paidParts`) and, on each confirmation, `paidMinor` and `carries`
+ * (ADR-0034). Files of versions 1 to 3 restore with no parts, `paidMinor` null and `carries` false.
  * Version 2 (version 1 had no twice-a-month second day and no main-pay flag). A file with a higher
  * version is refused as "newer"; change the shape, bump the version. A version 1 file is still read:
  * its second day is null and its main pay is inferred, by the rule migration 0003 used.
@@ -38,6 +40,7 @@ import {
 	occurrenceOverride,
 	owner,
 	paidMark,
+	paidPart,
 	paymentConfirmation,
 	scheduleItem
 } from '#lib/server/db/schema.ts';
@@ -55,7 +58,7 @@ import {
 } from './validate.ts';
 
 export const BACKUP_FORMAT = 'payday-backup';
-export const BACKUP_VERSION = 3;
+export const BACKUP_VERSION = 4;
 /** The largest file a restore will read. A household's backup is well under 1 MB. */
 export const MAX_BACKUP_BYTES = 4 * 1024 * 1024;
 /** A backup older than this (or none) is worth a nudge. */
@@ -111,6 +114,14 @@ export type BackupDocument = {
 		createdAt: string;
 	}[];
 	paidMarks: { id: number; itemId: number; originalDate: string; markedAt: string }[];
+	/** Early parts of payments (version 4); empty in a parsed older file. */
+	paidParts: {
+		id: number;
+		itemId: number;
+		originalDate: string;
+		amountMinor: number;
+		markedAt: string;
+	}[];
 	expenses: {
 		id: number;
 		amountMinor: number;
@@ -142,6 +153,10 @@ export type BackupDocument = {
 		dueDate: string;
 		amountMinor: number;
 		status: string;
+		/** How much of a part answer went out (version 4); null otherwise and in a parsed older file. */
+		paidMinor: number | null;
+		/** Whether the answer carries what is unpaid forward (version 4); false in a parsed older file. */
+		carries: boolean;
 	}[];
 	loans: {
 		id: number;
@@ -211,6 +226,9 @@ async function readBackup(db: Db, ownerId: number, now: Date): Promise<BackupDoc
 	const paidMarkRows = byId(
 		await db.select().from(paidMark).where(inArray(paidMark.itemId, itemIds))
 	);
+	const paidPartRows = byId(
+		await db.select().from(paidPart).where(inArray(paidPart.itemId, itemIds))
+	);
 	const expenseRows = byId(await db.select().from(expense).where(eq(expense.ownerId, ownerId)));
 	const confirmationRows = byId(
 		await db
@@ -275,6 +293,13 @@ async function readBackup(db: Db, ownerId: number, now: Date): Promise<BackupDoc
 			originalDate: m.originalDate,
 			markedAt: m.markedAt
 		})),
+		paidParts: paidPartRows.map((p) => ({
+			id: p.id,
+			itemId: p.itemId,
+			originalDate: p.originalDate,
+			amountMinor: p.amountMinor,
+			markedAt: p.markedAt
+		})),
 		expenses: expenseRows.map((e) => ({
 			id: e.id,
 			amountMinor: e.amountMinor,
@@ -305,7 +330,9 @@ async function readBackup(db: Db, ownerId: number, now: Date): Promise<BackupDoc
 			originalDate: p.originalDate,
 			dueDate: p.dueDate,
 			amountMinor: p.amountMinor,
-			status: p.status
+			status: p.status,
+			paidMinor: p.paidMinor,
+			carries: p.carries
 		})),
 		loans: loans.map((l) => ({
 			id: l.id,
@@ -650,6 +677,22 @@ export function parseBackup(text: string): ParsedBackup {
 		once(marksSeen, 'a paid mark', 'payment', row.itemId, row.originalDate);
 		return row;
 	});
+	// Version 4 and up; an older file has none.
+	const partsRead = version >= 4 ? doc : { paidParts: [] };
+	const paidParts = table(partsRead, 'paidParts', (f) => {
+		const row = {
+			id: 0,
+			itemId: f.ref('itemId', items.ids, 'item'),
+			originalDate: f.date('originalDate'),
+			amountMinor: f.atLeast('amountMinor', 1),
+			markedAt: f.stamp('markedAt')
+		};
+		// Pay is never paid early: the app writes parts only on bills and loan payments.
+		if (items.rows.some((i) => i.id === row.itemId && i.row.kind === 'income')) {
+			throw damaged('paidParts: a part on pay');
+		}
+		return row;
+	});
 	const expenses = table(doc, 'expenses', (f) => ({
 		id: 0,
 		amountMinor: f.positive('amountMinor'),
@@ -687,8 +730,14 @@ export function parseBackup(text: string): ParsedBackup {
 			originalDate: f.date('originalDate'),
 			dueDate: f.date('dueDate'),
 			amountMinor: f.int('amountMinor'),
-			status: f.oneOf('status', (v) => v === 'paid' || v === 'missed')
+			status: f.oneOf('status', (v) => v === 'paid' || v === 'missed'),
+			paidMinor: version >= 4 ? f.atLeastOrNull('paidMinor', 1) : null,
+			carries: version >= 4 ? f.bool('carries') : false
 		};
+		// The app writes an amount only on a part answer: missed, and carrying.
+		if (row.paidMinor !== null && (row.status !== 'missed' || !row.carries)) {
+			throw damaged('paymentConfirmations: an amount paid on an answer that is not a part answer');
+		}
 		once(confirmedSeen, 'a confirmation', 'payment', row.checkInId, row.itemId, row.originalDate);
 		return row;
 	});
@@ -739,6 +788,7 @@ export function parseBackup(text: string): ParsedBackup {
 		scheduleItems: withIds(items),
 		overrides: withIds(overrides),
 		paidMarks: withIds(paidMarks),
+		paidParts: withIds(paidParts),
 		expenses: withIds(expenses),
 		checkIns: withIds(checkIns),
 		paymentConfirmations: withIds(confirmations),
@@ -827,6 +877,9 @@ async function importBackup(tx: Tx, ownerId: number, b: ParsedBackup): Promise<R
 	}
 	for (const m of b.paidMarks) {
 		await tx.insert(paidMark).values({ ...m, id: undefined, itemId: to(itemIds, m.itemId) });
+	}
+	for (const p of b.paidParts) {
+		await tx.insert(paidPart).values({ ...p, id: undefined, itemId: to(itemIds, p.itemId) });
 	}
 	for (const e of b.expenses) {
 		await tx.insert(expense).values({ ...e, id: undefined, ownerId });

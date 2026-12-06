@@ -185,7 +185,7 @@ describe('TSK-F3FBD8 the backup file holds the budget and nothing that signs in'
 		const doc = JSON.parse(backupText(await exportBackup(db, 1, NOW)));
 		expect(doc).toMatchObject({
 			format: 'payday-backup',
-			version: 3,
+			version: 4,
 			exportedAt: '2026-10-31T12:00:00.000Z',
 			settings: { currency: 'USD', timeZone: 'UTC', setupStep: null, reminderTime: '07:30' }
 		});
@@ -410,7 +410,7 @@ describe('TSK-2FB11D a file that is not a usable backup is refused in words, and
 		[
 			'a newer version',
 			await withDoc((d) => {
-				d.version = 4;
+				d.version = 5;
 			}),
 			/newer version/
 		],
@@ -646,10 +646,11 @@ describe('TSK-86C4B3 the committed fixture restores to the number it was made wi
 		expect(c.state).toBe('ready');
 		expect(c.state === 'ready' && c.result.amount).toBe(expected.safeToSpendMinor);
 		// The fixture is a version 1 file, and a restore writes version 2, so the re-export cannot be
-		// the same bytes. It must be exactly the version 3 form of the same file: the version bumped,
+		// the same bytes. It must be exactly the version 4 form of the same file: the version bumped,
 		// every schedule item given `ruleDay2` (null: version 1 had no such rule) right after
 		// `ruleDay`, and `isMainPay` right after `optional` (true for the lowest-id every-14-days
-		// income, which is the migration's rule; false for the rest). Nothing else may differ.
+		// income, which is the migration's rule; false for the rest), `paidParts` (none) right after
+		// `paidMarks`, and `paidMinor` null then `carries` false last on each confirmation. Nothing else may differ.
 		const v1 = JSON.parse(text);
 		const firstPay = v1.scheduleItems.find(
 			(i: { kind: string; ruleKind: string }) => i.kind === 'income' && i.ruleKind === 'every14'
@@ -661,9 +662,14 @@ describe('TSK-86C4B3 the committed fixture restores to the number it was made wi
 		delete rest.version;
 		const v2 = {
 			format,
-			version: 3,
+			version: 4,
 			backupId,
-			...rest,
+			...Object.fromEntries(
+				Object.entries(rest).flatMap(([k, v]) => [
+					[k, v],
+					...(k === 'paidMarks' ? [['paidParts', []]] : [])
+				])
+			),
 			scheduleItems: v1.scheduleItems.map((i: Record<string, unknown>) =>
 				Object.fromEntries(
 					Object.entries(i).flatMap(([k, v]) => [
@@ -674,7 +680,12 @@ describe('TSK-86C4B3 the committed fixture restores to the number it was made wi
 				)
 			),
 			// Version 1 loan balances had no `readAt`; it is null and comes last.
-			loanBalances: v1.loanBalances.map((b: Record<string, unknown>) => ({ ...b, readAt: null }))
+			loanBalances: v1.loanBalances.map((b: Record<string, unknown>) => ({ ...b, readAt: null })),
+			paymentConfirmations: v1.paymentConfirmations.map((c: Record<string, unknown>) => ({
+				...c,
+				paidMinor: null,
+				carries: false
+			}))
 		};
 		const again = backupText(await exportBackup(db, 1, new Date(v1.exportedAt)));
 		expect(again).toBe(`${JSON.stringify(v2)}\n`);
@@ -957,7 +968,7 @@ describe('TSK-258eac TSK-125906 a backup belongs to one person: theirs only, and
 		const before = await budgetOf(db, 1);
 		const other = await budgetOf(db, 2);
 		const text = backupText(await exportBackup(db, 1, NOW));
-		expect(JSON.parse(text).version).toBe(3);
+		expect(JSON.parse(text).version).toBe(4);
 		await restoreBackup(db, 1, text);
 		expect(byPlace(await budgetOf(db, 1))).toEqual(byPlace(before));
 		expect(await budgetOf(db, 2)).toEqual(other);
@@ -987,7 +998,7 @@ describe('TSK-258eac TSK-125906 a backup belongs to one person: theirs only, and
 			await restoreBackup(target, 2, JSON.stringify(file));
 			const got = await exportBackup(target, 2, NOW);
 			expect(got.scheduleItems.length).toBe(doc.scheduleItems.length);
-			expect(got.version).toBe(3);
+			expect(got.version).toBe(4);
 		}
 		// The committed version 2 fixture (no marker) restores too.
 		const fixture = readFileSync(new URL('../db/fixtures/backup-v2.json', import.meta.url), 'utf8');
@@ -1002,13 +1013,14 @@ describe('TSK-258eac TSK-125906 a backup belongs to one person: theirs only, and
 		const db = await freshDb();
 		await db.insert(owner).values(ownerRow(1));
 		const doc = await exportBackup(db, 1, NOW);
-		expect(doc.version).toBe(3);
+		expect(doc.version).toBe(4);
 		expect(doc.backupId).toBeTypeOf('string');
 		for (const key of [
 			'accounts',
 			'scheduleItems',
 			'overrides',
 			'paidMarks',
+			'paidParts',
 			'expenses',
 			'checkIns',
 			'paymentConfirmations',
