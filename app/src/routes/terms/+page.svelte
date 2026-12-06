@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import BackLink from '#lib/ui/BackLink.svelte';
 	import { CONTACT, LEGAL_UPDATED, publicUrl } from '#lib/site.ts';
 
 	const title = 'Terms of use · Payday';
@@ -19,6 +20,7 @@
 </svelte:head>
 
 <main class="legal-page">
+	<BackLink title="Terms of use" back={{ href: resolve('/'), label: 'Payday' }} />
 	<h1>Terms of use</h1>
 	<p class="updated">Last updated: {LEGAL_UPDATED}</p>
 	<p>By using Payday, you agree to these simple rules.</p>

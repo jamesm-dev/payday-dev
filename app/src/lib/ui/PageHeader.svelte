@@ -1,30 +1,43 @@
 <script lang="ts">
+	import '#lib/styles/controls.css';
 	import type { Snippet } from 'svelte';
+	import BackLink from '#lib/ui/BackLink.svelte';
 
-	/** The top of a page: a way back, the title, a plain sentence under it, and one action. */
+	/**
+	 * The top of a page: a way back, the title, a plain sentence under it, and one action. `tool` is
+	 * a small icon button (edit) on the right of the title and its sentence, at every width.
+	 *
+	 * The way back (BackLink) goes to the page the person came from, and is named after it. `back` is
+	 * where it goes when that is not known: the page above this one. A page without `back` is a
+	 * section of its own (Plan, Bills, Loans), reached from the navigation.
+	 */
 	let {
 		title,
 		back,
 		description,
-		action
+		action,
+		tool
 	}: {
 		title: string;
 		back?: { href: string; label: string };
 		description?: string;
 		action?: Snippet;
+		tool?: Snippet;
 	} = $props();
 </script>
 
 <header class="page-header">
-	{#if back}
-		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller passes a resolve()d href -->
-		<a class="back-link" href={back.href} aria-label={`Back to ${back.label}`}>{back.label}</a>
-	{/if}
-	<div class="title-row">
-		<h1>{title}</h1>
-		{#if action}<div class="action">{@render action()}</div>{/if}
+	{#if back}<BackLink {title} {back} />{/if}
+	<div class="top">
+		<div class="text">
+			<div class="title-row">
+				<h1>{title}</h1>
+				{#if action}<div class="action">{@render action()}</div>{/if}
+			</div>
+			{#if description}<p class="description">{description}</p>{/if}
+		</div>
+		{#if tool}<div class="tool">{@render tool()}</div>{/if}
 	</div>
-	{#if description}<p class="description">{description}</p>{/if}
 </header>
 
 <style>
@@ -32,29 +45,19 @@
 		margin-bottom: var(--space-6);
 	}
 
-	.back-link {
-		display: inline-flex;
+	.top {
+		display: flex;
 		align-items: center;
-		gap: var(--space-2);
-		min-height: var(--control-height-sm);
-		margin-bottom: var(--space-1);
-		color: var(--color-text-muted);
-		font-size: var(--text-sm);
-		text-decoration: none;
+		gap: var(--space-4);
 	}
 
-	.back-link::before {
-		content: '';
-		box-sizing: border-box;
-		width: var(--space-2);
-		height: var(--space-2);
-		border-bottom: 2px solid currentColor;
-		border-left: 2px solid currentColor;
-		transform: rotate(45deg);
+	.text {
+		flex: 1 1 auto;
+		min-width: 0;
 	}
 
-	.back-link:hover {
-		color: var(--color-text);
+	.tool {
+		flex: none;
 	}
 
 	.title-row {
@@ -69,6 +72,7 @@
 		font-size: var(--text-2xl);
 		font-weight: 600;
 		line-height: var(--leading-tight);
+		overflow-wrap: break-word;
 	}
 
 	.description {

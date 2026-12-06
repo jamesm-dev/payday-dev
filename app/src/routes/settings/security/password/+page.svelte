@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '#lib/styles/controls.css';
 	import Notice from '#lib/ui/Notice.svelte';
+	import PageHeader from '#lib/ui/PageHeader.svelte';
 	import { resolve } from '$app/paths';
 	import type { PageProps } from './$types';
 
@@ -17,8 +18,7 @@
 </svelte:head>
 
 <main class="page">
-	<p class="muted"><a href={resolve('/settings/security')}>Back to Security</a></p>
-	<h1>{title}</h1>
+	<PageHeader {title} back={{ href: resolve('/settings/security'), label: 'Security' }} />
 
 	{#if data.recovering}
 		<p>
@@ -78,9 +78,3 @@
 		<button class="btn wide" type="submit">Save new password</button>
 	</form>
 </main>
-
-<style>
-	a {
-		color: var(--color-accent);
-	}
-</style>

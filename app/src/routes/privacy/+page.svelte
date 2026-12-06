@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import BackLink from '#lib/ui/BackLink.svelte';
 	import { CONTACT, LEGAL_UPDATED, publicUrl } from '#lib/site.ts';
 
 	let { data } = $props();
@@ -21,6 +22,7 @@
 </svelte:head>
 
 <main class="legal-page">
+	<BackLink title="Privacy notice" back={{ href: resolve('/'), label: 'Payday' }} />
 	<h1>Privacy notice</h1>
 	<p class="updated">Last updated: {LEGAL_UPDATED}</p>
 	<p>

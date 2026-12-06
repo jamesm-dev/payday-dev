@@ -12,7 +12,7 @@
 </svelte:head>
 
 <main class="page">
-	<PageHeader title="Settings" />
+	<PageHeader title="Settings" back={{ href: resolve('/'), label: 'Home' }} />
 
 	<ul class="lines">
 		<li>
