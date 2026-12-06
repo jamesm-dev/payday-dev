@@ -88,14 +88,31 @@ export function weekday(date: CalDate): number {
 	return (((dayNumber(date) + 4) % 7) + 7) % 7;
 }
 
+/**
+ * One formatter per time zone. Building an `Intl.DateTimeFormat` costs far more than using one, and
+ * the number reads the day of every early payment and part (Phase 14 measured 601 parts at about
+ * 55 ms). A formatter holds no one's data, so keeping it between requests is safe; a bad zone throws
+ * as before and is never kept.
+ */
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+
+function dayFormat(timeZone: string): Intl.DateTimeFormat {
+	let format = dayFormats.get(timeZone);
+	if (!format) {
+		format = new Intl.DateTimeFormat('en-US', {
+			timeZone,
+			year: 'numeric',
+			month: '2-digit',
+			day: '2-digit'
+		});
+		dayFormats.set(timeZone, format);
+	}
+	return format;
+}
+
 /** The calendar date it is, right now, in an IANA time zone. */
 export function todayIn(timeZone: string, now: Date): CalDate {
-	const parts = new Intl.DateTimeFormat('en-US', {
-		timeZone,
-		year: 'numeric',
-		month: '2-digit',
-		day: '2-digit'
-	}).formatToParts(now);
+	const parts = dayFormat(timeZone).formatToParts(now);
 	const pick = (type: string) => Number(parts.find((p) => p.type === type)?.value);
 	return calDate(pick('year'), pick('month'), pick('day'));
 }

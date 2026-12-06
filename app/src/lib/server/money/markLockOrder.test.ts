@@ -11,6 +11,7 @@ import { minor } from '#lib/domain/money.ts';
 import { openDatabase, type Db, type Opened } from '#lib/server/db/open.ts';
 import { owner, paidPart } from '#lib/server/db/schema.ts';
 import { emptyAllTables } from '#lib/server/db/testing.ts';
+import { payEarly, takeOffPart } from './homeMark.ts';
 import { seedHousehold } from './seed.ts';
 import {
 	addPaidPart,
@@ -18,7 +19,9 @@ import {
 	removePaidPart,
 	setBalance,
 	setOverride,
-	setPaidMark
+	setPaidMark,
+	getItem,
+	updateItem
 } from './store.ts';
 
 const NOW = new Date('2026-10-16T12:00:00Z');
@@ -117,5 +120,71 @@ describe('TSK-e6eba6 parts and Undo queue on the owner lock', () => {
 		const lock = seen.findIndex((q) => LOCK.test(q));
 		const write = seen.findIndex((q) => /^delete from "payday"\."occurrence_override"/i.test(q));
 		expect(write).toBeGreaterThan(lock);
+	});
+});
+
+describe('TSK-cbf998 editing an item reads the marks under the owner lock', () => {
+	it('locks first, reads the marks, then writes the item', async () => {
+		const rent = (await getItem(db, 1, 2))!;
+		const seen = await statements(() => updateItem(db, 1, 2, { ...rent, name: 'Rent now' }));
+		expectLockedFirst(seen);
+		const lock = seen.findIndex((q) => LOCK.test(q));
+		const read = seen.findIndex((q) => /from "payday"\."paid_mark"/i.test(q));
+		const write = seen.findIndex((q) => /^update "payday"\."schedule_item"/i.test(q));
+		expect(read).toBeGreaterThan(lock);
+		expect(write).toBeGreaterThan(read);
+	});
+});
+
+describe('TSK-e6eba6 the home screen and plan re-check what is left under the owner lock', () => {
+	// The card bill (item 4, 60.00 on the 28th) on Nov 28, with nothing on it yet.
+	const card = { itemId: 4, originalDate: d('2026-11-28') };
+
+	it('taking a part off locks, reads the whole marks, then deletes the part', async () => {
+		const added = await addPaidPart(
+			db,
+			1,
+			{ ...card, amount: minor(1000), shownLeft: minor(6000) },
+			NOW
+		);
+		expect(added.ok).toBe(true);
+		const seen = await statements(() =>
+			takeOffPart(db, 1, { partId: String(added.ok ? added.id : 0) }, NOW)
+		);
+		expectLockedFirst(seen);
+		const lock = seen.findIndex((q) => LOCK.test(q));
+		const readMarks = seen.findIndex((q) => /from "payday"\."paid_mark"/i.test(q));
+		const write = seen.findIndex((q) => /^delete from "payday"\."paid_part"/i.test(q));
+		expect(readMarks).toBeGreaterThan(lock);
+		expect(write).toBeGreaterThan(readMarks);
+	});
+
+	it('paying the rest reads the parts and marks again after the lock, before writing the mark', async () => {
+		let result: unknown;
+		const seen = await statements(async () => {
+			result = await payEarly(
+				db,
+				1,
+				{
+					itemId: String(card.itemId),
+					originalDate: card.originalDate,
+					paid: 'yes',
+					amount: '60.00',
+					shownLeft: '6000'
+				},
+				NOW,
+				{ window: false }
+			);
+		});
+		expect(result).toEqual({ ok: true, paid: true });
+		const text = `\n${seen.join('\n')}`;
+		// The first check runs before the lock (a quick refusal); the one that counts is inside it.
+		const lock = seen.findIndex((q) => LOCK.test(q));
+		const write = seen.findIndex((q) => /^insert into "payday"\."paid_mark"/i.test(q));
+		expect(lock, `no owner lock in:${text}`).toBeGreaterThanOrEqual(0);
+		expect(write, `no mark written in:${text}`).toBeGreaterThan(lock);
+		const between = seen.slice(lock + 1, write);
+		expect(between.some((q) => /from "payday"\."paid_part"/i.test(q))).toBe(true);
+		expect(between.some((q) => /from "payday"\."paid_mark"/i.test(q))).toBe(true);
 	});
 });

@@ -7,6 +7,26 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	/** A refused "Paid early" with what was typed, shown beside its own payment. */
+	const refused = $derived(
+		form?.typed && form.problems?.paid ? { ...form.typed, problem: form.problems.paid } : null
+	);
+	/** A refusal with no row of its own on the page (a stale page, a part that could not come off) shows at the top. */
+	const topProblem = $derived(
+		form?.problems?.paid &&
+			!(
+				refused &&
+				data.plan.state === 'ready' &&
+				data.plan.paychecks.some((p) =>
+					p.covers.some(
+						(c) =>
+							c.canPay && c.itemId === refused.itemId && c.originalDate === refused.originalDate
+					)
+				)
+			)
+			? form.problems.paid
+			: null
+	);
 </script>
 
 <svelte:head>
@@ -23,8 +43,8 @@
 		paycheck will not keep money for it. Your list marks it with a /, and your next payday update
 		has it ticked already. Tapped by mistake? Tap Undo paid early and the money comes back.
 	</p>
-	{#if form?.problems?.paid}
-		<Notice tone="danger" role="alert"><p>{form.problems.paid}</p></Notice>
+	{#if topProblem}
+		<Notice tone="danger" role="alert"><p>{topProblem}</p></Notice>
 	{/if}
 
 	{#if data.plan.state === 'empty'}
@@ -35,9 +55,27 @@
 			{/snippet}
 		</Notice>
 	{:else}
+		{#if data.plan.owed.length > 0}
+			<section class="owed" data-testid="owed-before" aria-labelledby="owed-title">
+				<h2 id="owed-title">Still owed from before</h2>
+				<p class="muted">
+					Your number already holds this back. Say it was paid at your next payday update.
+				</p>
+				<ul class="lines">
+					{#each data.plan.owed as item, i (i)}
+						<li>
+							<span class="main"
+								>{item.name}<span class="sub">{item.text}, held back now</span></span
+							>
+							<span class="money">{item.amount}</span>
+						</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
 		<div class="paychecks" data-testid="paychecks">
 			{#each data.plan.paychecks as paycheck (paycheck.iso)}
-				<PaycheckCard {paycheck} heading marking />
+				<PaycheckCard {paycheck} heading marking {refused} />
 			{/each}
 		</div>
 	{/if}
@@ -47,6 +85,10 @@
 
 <style>
 	.explain {
+		margin: 0 0 var(--space-6);
+	}
+
+	.owed {
 		margin: 0 0 var(--space-6);
 	}
 

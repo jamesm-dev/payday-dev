@@ -11,6 +11,7 @@
 		balanceForm,
 		quickAdd,
 		markProblem,
+		markTyped,
 		marking = false,
 		pending = [],
 		onremove
@@ -19,6 +20,8 @@
 		balanceForm?: Snippet;
 		quickAdd?: Snippet;
 		markProblem?: string;
+		/** What was typed in a refused "Paid early", so the field keeps it and the words sit beside it. */
+		markTyped?: { itemId: string; originalDate: string; amount: string };
 		/** On the home screen only: the Paid early help and forms. Other pages show the list plain. */
 		marking?: boolean;
 		/** Expenses kept on this phone that the site has not saved yet (ADR-0029), newest first. */
@@ -26,6 +29,16 @@
 		/** Removes a refused one from the phone. */
 		onremove?: (id: string) => void;
 	} = $props();
+	/** The refused "Paid early" has its own row on the page: its words sit there, not at the top. */
+	const rowShowsProblem = $derived(
+		!!markTyped &&
+			view.reserved.some(
+				(r) =>
+					r.canMarkEarly &&
+					r.itemId === markTyped.itemId &&
+					r.originalDate === markTyped.originalDate
+			)
+	);
 	const spent = $derived(view.expenses.length > 0 || pending.length > 0);
 
 	/** Straight into the balance field: the form below is open while the balance is out of date. */
@@ -162,15 +175,18 @@
 {/if}
 
 <h2 id="kept-aside">Already spoken for until {view.until}</h2>
-{#if view.reserved.length === 0 && view.paidEarlyLines.length === 0}
+{#if view.reserved.length === 0 && view.paidEarlyLines.length === 0 && (view.parts ?? []).length === 0}
 	<p class="muted" data-testid="reserved-empty">Nothing is due before then.</p>
 {:else}
 	{#if marking && (view.reserved.some((r) => r.canMarkEarly) || view.paidEarlyLines.length > 0)}
 		<p class="muted" data-testid="paid-early-help">
 			Paid one already? Tap Paid early. Your number stays the same: the money was kept aside for it.
+			Paid only part? Change the amount first.
 		</p>
 	{/if}
-	{#if marking && markProblem}<p class="problem" role="alert">{markProblem}</p>{/if}
+	{#if marking && markProblem && !rowShowsProblem}<p class="problem" role="alert">
+			{markProblem}
+		</p>{/if}
 	{#if view.reserved.length > 0}
 		<ul class="lines" data-testid="reserved">
 			{#each view.reserved as item, i (i)}
@@ -178,26 +194,66 @@
 					<span class="main"
 						>{item.name}<span class="sub"
 							>{item.date}{#if item.missed}
-								<span class="tag" data-testid="missed-tag">Missed, still owed</span>{/if}</span
+								<span class="tag" data-testid="missed-tag">Missed, still owed</span
+								>{/if}{#if item.note}<span class="note" data-testid="line-note">{item.note}</span
+								>{/if}</span
 						></span
 					>
 					<span class="money">{item.amount}</span>
 					{#if marking && item.canMarkEarly && item.itemId}
-						<form method="POST" action="?/paid" class="mark">
+						{@const mine =
+							!!markTyped &&
+							markTyped.itemId === item.itemId &&
+							markTyped.originalDate === item.originalDate}
+						<form method="POST" action="?/paid" class="mark pay">
 							<input type="hidden" name="itemId" value={item.itemId} />
 							<input type="hidden" name="originalDate" value={item.originalDate} />
 							<input type="hidden" name="paid" value="yes" />
+							<input type="hidden" name="shownLeft" value={item.leftMinor} />
+							<div class="field">
+								<label for={`amt-${item.itemId}-${item.originalDate}`}>How much</label>
+								<input
+									id={`amt-${item.itemId}-${item.originalDate}`}
+									name="amount"
+									inputmode="decimal"
+									autocomplete="off"
+									value={mine ? markTyped?.amount : item.leftField}
+									aria-invalid={mine ? 'true' : undefined}
+								/>
+							</div>
 							<button
 								class="btn quiet small"
 								type="submit"
 								aria-label={`Paid early: ${item.name}, ${item.date}`}>Paid early</button
 							>
+							{#if mine}<p class="problem" role="alert">{markProblem}</p>{/if}
 						</form>
 					{/if}
 				</li>
 			{/each}
 		</ul>
 		<p class="muted">Total {view.reservedTotal}</p>
+	{/if}
+	{#if (view.parts ?? []).length > 0}
+		<ul class="lines" data-testid="parts-paid">
+			{#each view.parts ?? [] as part (part.id)}
+				<li class:marked={marking && part.canTakeOff}>
+					<span class="main"
+						>{part.text}: {part.name}<span class="sub">{part.paidOn}. {part.due}</span></span
+					>
+					{#if marking && part.canTakeOff}
+						<form method="POST" action="?/takeOff" class="mark">
+							<input type="hidden" name="partId" value={part.id} />
+							<button
+								class="btn quiet small"
+								type="submit"
+								aria-label={`Take off ${part.text}: ${part.name}`}>Take off</button
+							>
+						</form>
+					{/if}
+				</li>
+			{/each}
+		</ul>
 	{/if}
 	{#if view.paidEarlyLines.length > 0}
 		<ul class="lines" data-testid="paid-early-lines">
@@ -294,6 +350,38 @@
 	.mark .btn {
 		width: 100%;
 		min-width: 6rem;
+	}
+
+	.note {
+		display: block;
+		color: var(--color-text);
+	}
+
+	/* The amount to pay and its button on one line, the field taking what the button leaves. */
+	.mark.pay {
+		grid-column: 1 / -1;
+	}
+
+	.pay {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+		align-items: flex-end;
+	}
+
+	.pay .field {
+		flex: 1 1 8rem;
+		margin: 0;
+	}
+
+	.pay .btn {
+		flex: 0 0 auto;
+		width: auto;
+	}
+
+	.pay .problem {
+		flex-basis: 100%;
+		margin: 0;
 	}
 
 	@media (min-width: 48rem) {

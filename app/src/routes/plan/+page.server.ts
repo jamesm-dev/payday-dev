@@ -3,8 +3,7 @@ import { getDb } from '#lib/server/db/index.ts';
 import { setFlash } from '#lib/server/flash.ts';
 import { buildPlan, PLAN_LENGTH } from '#lib/server/money/planView.ts';
 import { readForm, requireOwner } from '#lib/server/money/request.ts';
-import { getItem, setPaidMark } from '#lib/server/money/store.ts';
-import { checkPaidMark } from '#lib/server/money/validate.ts';
+import { payEarly, takeOffPart } from '#lib/server/money/homeMark.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // Plain text, links and one-button forms: no script needed, so none is sent.
@@ -15,25 +14,39 @@ export const load: PageServerLoad = async ({ locals }) => {
 	return { plan: await buildPlan(await getDb(), ownerId, new Date(), PLAN_LENGTH) };
 };
 
+const back = (form: Record<string, unknown>) => {
+	const payday = String(form.payday ?? '');
+	return /^\d{4}-\d{2}-\d{2}$/.test(payday) ? `/plan#paycheck-${payday}` : '/plan';
+};
+
 export const actions: Actions = {
 	/**
-	 * Marks one bill paid early, or takes the mark off. Every bill on the plan is still ahead, so the
-	 * mark is an early payment (ADR-0020): it comes off the number at once, its paycheck stops holding
-	 * it, and taking the mark off puts the money back.
+	 * Marks one bill paid early (the whole of what is left, or the part typed), or takes the whole mark
+	 * off. Every bill on the plan is still ahead, so the mark is an early payment (ADR-0020): it comes
+	 * off the number at once, its paycheck stops holding it, and taking the mark off puts it back. A
+	 * part comes off the same way and leaves the rest held (ADR-0034).
 	 */
 	paid: async ({ request, locals, cookies }) => {
 		const ownerId = requireOwner(locals);
 		const db = await getDb();
 		const form = await readForm(request);
-		const raw = String(form.itemId ?? '');
-		const item = /^\d{1,9}$/.test(raw) ? await getItem(db, ownerId, Number(raw)) : null;
-		if (!item) error(404, 'Not found');
-		const checked = checkPaidMark(item, form);
-		if (!checked.ok) return fail(400, { problems: checked.problems });
-		const { originalDate, paid } = checked.value;
-		await setPaidMark(db, ownerId, Number(item.id), originalDate, paid, new Date());
-		setFlash(cookies, paid ? 'marked-paid' : 'marked-unpaid');
-		const back = String(form.payday ?? '');
-		redirect(303, /^\d{4}-\d{2}-\d{2}$/.test(back) ? `/plan#paycheck-${back}` : '/plan');
+		const result = await payEarly(db, ownerId, form, new Date(), { window: false });
+		if (!result.ok) {
+			if (result.status === 404) error(404, 'Not found');
+			return fail(400, { problems: { paid: result.problem }, typed: result.typed });
+		}
+		setFlash(cookies, result.paid ? 'marked-paid' : 'marked-unpaid');
+		redirect(303, back(form));
+	},
+
+	/** Takes one part off a payment; a refusal shows in plain words. */
+	takeOff: async ({ request, locals, cookies }) => {
+		const ownerId = requireOwner(locals);
+		const db = await getDb();
+		const form = await readForm(request);
+		const result = await takeOffPart(db, ownerId, form, new Date());
+		if (!result.ok) return fail(400, { problems: { paid: result.problem }, typed: undefined });
+		setFlash(cookies, 'marked-unpaid');
+		redirect(303, back(form));
 	}
 };

@@ -158,10 +158,33 @@ export const actions: Actions = {
 		const sameRule = JSON.stringify(checked.value.rule) === JSON.stringify(item.rule);
 		let startsOn = sameRule ? item.startsOn : startsOnFor(checked.value.rule, today);
 		if (item.endsOn && startsOn > item.endsOn) startsOn = item.endsOn;
-		await db.transaction(async (tx) => {
-			await updateItem(tx, ownerId, id, { ...checked.value, startsOn, endsOn: item.endsOn });
+		// A change to how it repeats is refused while a payment of it is marked paid early: nothing
+		// is saved then, labels included, and the form keeps what was typed.
+		const refused = await db.transaction(async (tx) => {
+			const updated = await updateItem(tx, ownerId, id, {
+				...checked.value,
+				startsOn,
+				endsOn: item.endsOn
+			});
+			if (!updated.ok) return updated.message;
 			await setItemLabels(tx, ownerId, id, labels.value);
+			return null;
 		});
+		if (refused !== null) {
+			return fail(400, {
+				action: 'save',
+				values: {
+					name: String(form.name ?? ''),
+					amount: String(form.amount ?? ''),
+					repeat: String(form.repeat ?? ''),
+					date: String(form.date ?? ''),
+					day: String(form.day ?? ''),
+					day2: String(form.day2 ?? '')
+				},
+				labels: { group: String(form.group ?? ''), optional: form.optional === 'yes' },
+				problems: { repeat: refused } as Record<string, string>
+			});
+		}
 		setFlash(cookies, 'changes-saved');
 		redirect(303, '/schedule');
 	},
@@ -174,9 +197,22 @@ export const actions: Actions = {
 		const item = await mustGet(db, ownerId, id);
 		const form = await readForm(request);
 		const checked = checkEnd(item.startsOn, form.endsOn);
-		if (!checked.ok) return fail(400, { action: 'end', problems: checked.problems });
+		if (!checked.ok) {
+			return fail(400, {
+				action: 'end',
+				problems: checked.problems,
+				typedEnd: String(form.endsOn ?? '')
+			});
+		}
 		const ended = await setPayEnd(db, ownerId, id, checked.value);
-		if (!ended.ok) return fail(400, { action: 'end', problems: { endsOn: ended.problem } });
+		if (!ended.ok) {
+			// Refused (for one, while a payment it would remove is marked paid early): keep the typed day.
+			return fail(400, {
+				action: 'end',
+				problems: { endsOn: ended.problem },
+				typedEnd: String(form.endsOn ?? '')
+			});
+		}
 		setFlash(cookies, 'item-ended');
 		redirect(303, '/schedule');
 	},
@@ -205,12 +241,26 @@ export const actions: Actions = {
 		await mustGet(db, ownerId, id);
 		const date = checkDate((await readForm(request)).originalDate, 'which payment');
 		if (date.ok) {
-			await removeOverride(db, ownerId, id, date.value);
+			// Refused while parts or a whole early mark stand on the payment: say so, never "undone".
+			const undone = await removeOverride(db, ownerId, id, date.value);
+			if (!undone.ok) {
+				return fail(400, {
+					action: 'undo' as const,
+					originalDate: date.value,
+					problems: { undo: undone.message }
+				});
+			}
 			setFlash(cookies, 'payment-undone');
 		}
 		redirect(303, `/schedule/${id}`);
 	}
 };
+
+/** The date and amount typed into a change, so a refused one keeps them. */
+const typedChange = (form: Record<string, unknown>) => ({
+	date: String(form.date ?? ''),
+	amount: String(form.amount ?? '')
+});
 
 async function overrideAction(
 	action: 'skip' | 'change',
@@ -229,6 +279,7 @@ async function overrideAction(
 		return fail(400, {
 			action,
 			originalDate: String(form.originalDate ?? ''),
+			typed: typedChange(form),
 			problems: checked.problems
 		});
 	}
@@ -239,6 +290,7 @@ async function overrideAction(
 		return fail(400, {
 			action,
 			originalDate: String(form.originalDate ?? ''),
+			typed: typedChange(form),
 			problems: { skip: saved.message }
 		});
 	}

@@ -20,7 +20,8 @@ const adapter = forNode ? adapterNode() : adapterNetlify({ edge: false });
  */
 const PERFORMANCE_TESTS = [
 	'src/lib/server/money/performance.test.ts',
-	'src/lib/server/money/performanceMany.test.ts'
+	'src/lib/server/money/performanceMany.test.ts',
+	'src/lib/server/money/performance.parts.test.ts'
 ];
 
 /**

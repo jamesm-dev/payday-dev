@@ -100,6 +100,8 @@ function isCopy(v: unknown): v is Copy {
 		Array.isArray(view.reserved) &&
 		Array.isArray(view.setAsides) &&
 		Array.isArray(view.paidEarlyLines) &&
+		// A copy saved before part payments has no `parts`: treated as no copy (the store promises it).
+		Array.isArray(view.parts) &&
 		isObject(facts) &&
 		Number.isSafeInteger(facts.amountMinor) &&
 		Number.isSafeInteger(facts.expensesTotalMinor) &&

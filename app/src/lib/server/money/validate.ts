@@ -249,6 +249,34 @@ export function checkPaidMark(
 }
 
 /**
+ * "Paid early" with an amount (ADR-0034): the payment, whether to pay or take the mark off, and, when
+ * the form asked how much, the amount typed and the amount the page showed as left (`shownLeft`, in
+ * minor units). `amount` is null for a form that did not ask (the older whole-payment form). Taking
+ * the mark off never needs an amount.
+ */
+export type PaidEarlyInput = {
+	originalDate: CalDate;
+	paid: boolean;
+	amount: Minor | null;
+	shownLeft: Minor | null;
+};
+
+export function checkPaidEarly(item: Item, form: Record<string, unknown>): Checked<PaidEarlyInput> {
+	const base = checkPaidMark(item, form);
+	if (!base.ok) return base;
+	const { originalDate, paid } = base.value;
+	if (!paid || form.amount === undefined) {
+		return { ok: true, value: { originalDate, paid, amount: null, shownLeft: null } };
+	}
+	const amount = checkAmount(form.amount);
+	if (!amount.ok) return { ok: false, problems: { paid: amount.problems.amount } };
+	// The page's own number, never typed: a missing or odd one is a stale page.
+	const shown = text(form.shownLeft);
+	const shownLeft = /^\d{1,15}$/.test(shown) ? (Number(shown) as Minor) : null;
+	return { ok: true, value: { originalDate, paid, amount: amount.value, shownLeft } };
+}
+
+/**
  * Skip or change one occurrence. `originalDate` must be a date the item's rule really produces, so a
  * forged or stale form changes nothing. A change needs a new date, a new amount, or both.
  */

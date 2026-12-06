@@ -74,6 +74,7 @@ import {
 } from './money/loans.ts';
 import {
 	addItem,
+	addPaidPart,
 	saveRegion,
 	setBalance,
 	setItemEnd,
@@ -159,6 +160,8 @@ type Ids = {
 	finishedCheckIn: number;
 	openCheckIn: number;
 	passkey: string;
+	/** A part of December's utility bill paid early (Phase 14). */
+	part: number;
 };
 
 /** The days of the month each bill falls on: different for each person, so their dates tell them apart. */
@@ -323,6 +326,19 @@ async function buildHousehold(db: Db, p: Persona): Promise<Ids> {
 	});
 	await setOverride(db, id, rent, { action: 'skip', originalDate: monthOf(2027, 1, day.rent) });
 	await setPaidMark(db, id, rent, monthOf(2026, 11, day.rent), true, NOW);
+	// A part of a payment paid early (Phase 14), so taking one off is swept too.
+	const part = await addPaidPart(
+		db,
+		id,
+		{
+			itemId: utility,
+			originalDate: monthOf(2026, 12, day.utility),
+			amount: minor(Math.floor(p.utility.amount / 3)),
+			shownLeft: minor(p.utility.amount)
+		},
+		NOW
+	);
+	if (!part.ok) throw new Error(`the sweep's part was refused: ${part.message}`);
 
 	const spent = await addExpense(
 		db,
@@ -416,7 +432,8 @@ async function buildHousehold(db: Db, p: Persona): Promise<Ids> {
 		informal: Number(informal.id),
 		finishedCheckIn: first.id,
 		openCheckIn: open.id,
-		passkey: credential
+		passkey: credential,
+		part: part.id
 	};
 }
 
@@ -588,6 +605,11 @@ const ENTRIES: Record<string, Entry> = {
 		form: { itemId: String(s.p1.rent), originalDate: '2026-11-25', paid: 'no' }
 	})),
 
+	'/ action takeOff': actionOf('+page.server.ts', 'takeOff', (s) => ({
+		path: '/',
+		form: { partId: String(s.p1.part) }
+	})),
+
 	'/calendar.ics GET': verbOf('calendar.ics/+server.ts', 'GET', () => ({ path: '/calendar.ics' })),
 
 	'/checkin page load': loadOf('checkin/+page.server.ts', () => ({ path: '/checkin' })),
@@ -700,6 +722,10 @@ const ENTRIES: Record<string, Entry> = {
 			paid: 'no',
 			payday: '2026-11-27'
 		}
+	})),
+	'/plan action takeOff': actionOf('plan/+page.server.ts', 'takeOff', (s) => ({
+		path: '/plan?/takeOff',
+		form: { partId: String(s.p1.part) }
 	})),
 	'/plan/[payday]/list.[format] GET': async (s) => {
 		const mod = await load('plan/[payday]/list.[format]/+server.ts');

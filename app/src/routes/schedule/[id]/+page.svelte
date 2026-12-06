@@ -11,11 +11,17 @@
 	let { data, form }: PageProps = $props();
 
 	const saveFailed = $derived(form && 'values' in form ? form : null);
+	const repeatProblem = $derived(
+		saveFailed ? (saveFailed.problems as Record<string, string>).repeat : undefined
+	);
+	const typedEnd = $derived(form && 'typedEnd' in form ? form.typedEnd : '');
 	const resumeProblem = $derived(form && form.action === 'resume' ? form.problems.endsOn : null);
 	const endProblems = $derived(form && form.action === 'end' ? form.problems : null);
 	/** A skip or change that was refused, with the payment it was for. */
 	const paymentFailed = $derived(
-		form && (form.action === 'skip' || form.action === 'change') ? form : null
+		form && (form.action === 'skip' || form.action === 'change' || form.action === 'undo')
+			? form
+			: null
 	);
 	const WORDS = { income: 'pay', bill: 'bill', 'loan-payment': 'loan payment' };
 </script>
@@ -66,7 +72,11 @@
 							</form>
 						{/if}
 						{#if p.status !== 'skipped'}
-							<details class="fold">
+							{@const retry =
+								paymentFailed?.action === 'change' && paymentFailed.originalDate === p.originalDate
+									? paymentFailed.typed
+									: null}
+							<details class="fold" open={retry ? true : undefined}>
 								<summary>Change</summary>
 								<form method="POST" action="?/change">
 									<input type="hidden" name="originalDate" value={p.originalDate} />
@@ -75,7 +85,7 @@
 											id={`change-date-${p.originalDate}`}
 											name="date"
 											label="New date"
-											value={p.newDate}
+											value={retry ? retry.date : p.newDate}
 										/>
 										<div class="field">
 											<label for={`change-amount-${p.originalDate}`}>New amount</label>
@@ -84,7 +94,7 @@
 												name="amount"
 												inputmode="decimal"
 												autocomplete="off"
-												defaultValue={p.amountField}
+												defaultValue={retry ? retry.amount : p.amountField}
 											/>
 										</div>
 										<button class="btn" type="submit">Save this change</button>
@@ -121,6 +131,9 @@
 	{/if}
 
 	<h2>Edit this {WORDS[data.item.kind]}</h2>
+	{#if data.mainRule && repeatProblem}
+		<Notice tone="danger" role="alert"><p>{repeatProblem}</p></Notice>
+	{/if}
 	<form method="POST" action="?/save" class="item-form">
 		<ItemFields
 			kind={data.item.kind}
@@ -172,7 +185,7 @@
 					id="end-endsOn"
 					name="endsOn"
 					label="Last date it applies"
-					value={endProblems ? '' : data.today}
+					value={endProblems ? typedEnd : data.today}
 					problem={endProblems?.endsOn}
 				/>
 				<button class="btn danger" type="submit">End it</button>

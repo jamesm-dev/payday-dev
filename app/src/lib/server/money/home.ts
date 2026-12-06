@@ -2,20 +2,40 @@
  * The home screen's number, from the data layer through `safeToSpend` to words ready to print. The
  * server does all of it, so the browser gets text and nothing to fetch (and little to run).
  */
-import type { CalDate } from '#lib/domain/dates.ts';
+import { dateParts, type CalDate } from '#lib/domain/dates.ts';
+import { entryFor, ledger, type Ledger } from '#lib/domain/carry.ts';
 import { paydays, previousPayday } from '#lib/domain/periods.ts';
 import type { Occurrence } from '#lib/domain/schedule.ts';
-import { safeToSpend, type SafeToSpend, type ShortfallCause } from '#lib/domain/safeToSpend.ts';
+import {
+	safeToSpend,
+	type Reserved,
+	type SafeToSpend,
+	type ShortfallCause
+} from '#lib/domain/safeToSpend.ts';
 import { dateText, moneyText } from '#lib/format.ts';
+import { decimalText } from './homeMark.ts';
 import type { Db } from '#lib/server/db/open.ts';
 import { account } from '#lib/server/db/schema.ts';
 import { eq } from 'drizzle-orm';
 import { getLatestFinished, getOpenCheckIn, listOutstanding } from './checkin.ts';
-import { loadPlan, standingPaidMarks, type Plan } from './store.ts';
+import {
+	listCarryAnswers,
+	listPaidParts,
+	loadPlan,
+	standingPaidMarks,
+	type Plan
+} from './store.ts';
 
 /** The data layer plus the engine: what the performance test times. */
 export type Computed =
-	| { state: 'ready'; plan: Plan; result: SafeToSpend; outstanding: Occurrence[] }
+	| {
+			state: 'ready';
+			plan: Plan;
+			result: SafeToSpend;
+			outstanding: Occurrence[];
+			/** The walk over parts and carries, for what each line says it paid and has left (ADR-0034). */
+			walk?: Ledger;
+	  }
 	| { state: 'no-balance'; plan: Plan }
 	| { state: 'no-payday'; plan: Plan };
 
@@ -26,6 +46,9 @@ export async function computeSafe(db: Db, ownerId: number, now: Date): Promise<C
 		const outstanding = await listOutstanding(db, ownerId, plan.items);
 		// Bills paid early come off the number (ADR-0020), unless the balance already holds them.
 		const paidMarks = await standingPaidMarks(db, ownerId, plan.items, plan.settings.timeZone);
+		// Parts paid early, and what the payday update left unpaid, come off or stay held back (ADR-0034).
+		const paidParts = await listPaidParts(db, ownerId, plan.items, plan.settings.timeZone);
+		const carryAnswers = await listCarryAnswers(db, ownerId, plan.items);
 		const [acct] = await db.select().from(account).where(eq(account.ownerId, ownerId));
 		const result = safeToSpend({
 			items: plan.items,
@@ -36,13 +59,76 @@ export async function computeSafe(db: Db, ownerId: number, now: Date): Promise<C
 			outstanding,
 			expenses: plan.expensesTotal,
 			paidMarks,
+			paidParts,
+			carryAnswers,
 			balanceReadAt: acct?.balanceSavedAt ?? null
 		});
-		return { state: 'ready', plan, result, outstanding };
+		// The same walk the number made, kept for the words (empty without parts or answers).
+		const walk = ledger({
+			items: plan.items,
+			overrides: plan.overrides,
+			today: plan.today,
+			paidParts,
+			paidMarks,
+			carryAnswers,
+			missed: new Set(outstanding.map((o) => `${o.itemId}|${o.originalDate}`))
+		});
+		return { state: 'ready', plan, result, outstanding, walk };
 	} catch {
 		// safeToSpend throws only when no payday is scheduled after today.
 		return { state: 'no-payday', plan };
 	}
+}
+
+const SHORT_MONTHS = [
+	'Jan',
+	'Feb',
+	'Mar',
+	'Apr',
+	'May',
+	'Jun',
+	'Jul',
+	'Aug',
+	'Sep',
+	'Oct',
+	'Nov',
+	'Dec'
+];
+
+/** "Oct 25", with the year only when it is not this one: how "unpaid from Oct 25" names a day. */
+export function shortDate(date: CalDate, today: CalDate): string {
+	const { y, m, d } = dateParts(date);
+	return `${SHORT_MONTHS[m - 1]} ${d}${y === dateParts(today).y ? '' : ` ${y}`}`;
+}
+
+/**
+ * The words for a payment a part or a carry touches (ADR-0034), or undefined when none does:
+ * "$75.00 left of $150.00", "$150.00 + $75.00 unpaid from Oct 25", or both together. `left` is what
+ * is still to pay (the carry in included); `full` the payment's own amount.
+ */
+export function leftWords(
+	line: {
+		left: number;
+		full?: number;
+		paidSoFar?: number;
+		carriedIn?: number;
+		carriedFrom?: CalDate;
+		/** What of the carry is still unpaid (parts pay it first); defaults to all of `carriedIn`. */
+		carryLeft?: number;
+	},
+	money: (n: number) => string,
+	today: CalDate
+): string | undefined {
+	if (line.full === undefined) return undefined;
+	const carried = line.carriedIn ?? 0;
+	const from = carried > 0 && line.carriedFrom ? shortDate(line.carriedFrom, today) : null;
+	if ((line.paidSoFar ?? 0) > 0) {
+		const stillUnpaid = line.carryLeft ?? carried;
+		return `${money(line.left)} left of ${money(line.full + carried)}${
+			from && stillUnpaid > 0 ? `, with ${money(stillUnpaid)} unpaid from ${from}` : ''
+		}`;
+	}
+	return from ? `${money(line.full)} + ${money(carried)} unpaid from ${from}` : undefined;
 }
 
 export type Line = {
@@ -57,6 +143,13 @@ export type Line = {
 
 /** A bill or loan payment kept aside until the next payday, with what "Paid early" needs. */
 export type ReservedLine = Line & {
+	/** "$75.00 left of $150.00", "$150.00 + $75.00 unpaid from Oct 25", or the carry held on its own. */
+	note?: string;
+	/** An unpaid amount held back on its own line (no "Paid early" there). */
+	carry?: true;
+	/** What is left to pay, in minor units and as a field's text: what "Paid early" starts from. */
+	leftMinor?: number;
+	leftField?: string;
 	/** The day the schedule's rule gave it (ISO), so the form names the right payment. */
 	originalDate?: string;
 	/** Still ahead of today: "Paid early" is offered (a payment already due is not early). */
@@ -72,6 +165,22 @@ export type PaidEarlyLine = {
 	paidOn: string;
 	itemId: string;
 	originalDate: string;
+};
+
+/** One part paid early, as the breakdown says it: "Paid $75.00 early: Electric". */
+export type PartLine = {
+	/** The part's own id, for "Take off". */
+	id: string;
+	name: string;
+	/** "Paid $75.00 early" */
+	text: string;
+	/** "Fri, Nov 6 2026": the day it was paid. */
+	paidOn: string;
+	/** "Due Fri, Nov 20 2026" */
+	due: string;
+	itemId: string;
+	/** Still ahead of today: the part can be taken off. */
+	canTakeOff: boolean;
 };
 
 /** One logged expense as the home screen lists it. */
@@ -123,6 +232,8 @@ export type HomeView =
 			reserved: ReservedLine[];
 			/** Early-paid payments due before the next payday: shown beside the list, not counted in it. */
 			paidEarlyLines: PaidEarlyLine[];
+			/** Parts paid early that count toward the number, or can still be taken off (ADR-0034). */
+			parts: PartLine[];
 			reservedTotal: string;
 			setAsides: { name: string; held: string; amount: string; due: string }[];
 			incomeSince: Line[];
@@ -160,12 +271,48 @@ export function presentHome(
 		...(missedKeys.has(`${o.itemId}|${o.originalDate}`) ? { missed: true } : {}),
 		...(o.itemId ? { itemId: o.itemId } : {})
 	});
-	const reservedLine = (o: Occurrence): ReservedLine => ({
-		...line(o),
-		originalDate: o.originalDate,
-		...(o.date > today && o.itemId ? { canMarkEarly: true } : {})
-	});
+	const reservedLine = (o: Reserved): ReservedLine => {
+		if (o.carry) {
+			// An unpaid amount held back alone: its own line, paid at the payday update, tagged
+			// "Missed, still owed" as an unpaid payment always has been on the home screen.
+			return {
+				name: o.name,
+				date: '',
+				amount: money(o.amount),
+				missed: true,
+				carry: true,
+				note: `${money(o.amount)} unpaid from ${shortDate(o.carriedFrom ?? o.date, today)}, held back now`,
+				...(o.itemId ? { itemId: o.itemId } : {})
+			};
+		}
+		const note = leftWords(
+			{
+				left: o.amount,
+				full: o.full,
+				paidSoFar: o.paidSoFar,
+				carriedIn: o.carriedIn,
+				carriedFrom: o.carriedFrom,
+				carryLeft: computed.walk
+					? entryFor(computed.walk, o.itemId, o.originalDate)?.carryLeft
+					: undefined
+			},
+			money,
+			today
+		);
+		const canMarkEarly = o.date > today && o.itemId && o.amount > 0;
+		return {
+			...line(o),
+			originalDate: o.originalDate,
+			...(note ? { note } : {}),
+			...(canMarkEarly
+				? { canMarkEarly: true, leftMinor: o.amount, leftField: decimalText(o.amount) }
+				: {})
+		};
+	};
 	const last = previousPayday(plan.items, plan.overrides, today);
+	const earlyKeys = new Set(
+		result.paidEarly.map((e) => `${e.occurrence.itemId}|${e.occurrence.originalDate}`)
+	);
 	let reservedTotal = 0;
 	for (const o of result.reserved) reservedTotal += o.amount;
 
@@ -188,13 +335,36 @@ export function presentHome(
 					e.occurrence.date >= today &&
 					e.occurrence.date <= result.nextPayday
 			)
-			.map((e) => ({
+			.map((e) => {
+				// What was paid on that payment: its parts and the whole mark that paid the rest, the
+				// carry that came in included, so the line adds up with "less $X you paid early".
+				const entry = computed.walk
+					? entryFor(computed.walk, e.occurrence.itemId, e.occurrence.originalDate)
+					: undefined;
+				const paid = entry && !entry.carryApart ? entry.partsTotal + entry.markPays : null;
+				return { ...e, paid };
+			})
+			.map(({ paid, ...e }) => ({
 				name: e.occurrence.name,
 				date: dateText(e.occurrence.date),
-				amount: money(e.occurrence.amount),
+				amount: money(paid ?? e.occurrence.amount),
 				paidOn: dateText(e.paidOn),
 				itemId: e.occurrence.itemId,
 				originalDate: e.occurrence.originalDate
+			})),
+		parts: result.partsPaid
+			// What still counts toward the number, or can still be taken off: not years of old parts.
+			.filter((p) => p.countsOff || p.occurrence.date > today)
+			// A part inside a standing whole mark is already in that mark's line: not listed twice.
+			.filter((p) => !earlyKeys.has(`${p.occurrence.itemId}|${p.occurrence.originalDate}`))
+			.map((p) => ({
+				id: p.id,
+				name: p.occurrence.name,
+				text: `Paid ${money(p.amount)} early`,
+				paidOn: dateText(p.paidOn),
+				due: `Due ${dateText(p.occurrence.date)}`,
+				itemId: p.occurrence.itemId,
+				canTakeOff: p.occurrence.date > today
 			})),
 		reservedTotal: money(reservedTotal),
 		setAsides: result.setAsides.map((s) => ({

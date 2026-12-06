@@ -114,6 +114,17 @@ describe('TSK-e87f11 the copy of the last home screen', () => {
 		expect(() => forgetAll()).not.toThrow();
 	});
 
+	it('TSK-e6eba6 a copy saved before part payments (no `parts`) is no copy, and still draws', async () => {
+		const { view, facts } = await screen();
+		const { parts: _parts, ...older } = view;
+		void _parts;
+		storage.map.set(COPY_KEY, JSON.stringify({ v: 1, owner: ME, view: older, facts }));
+		expect(readCopy()).toBeNull();
+		// The screen itself never reads a missing list either.
+		const html = render(HomeNumber, { props: { view: older as unknown as ReadyView } }).body;
+		expect(html).toContain('Safe to spend until');
+	});
+
 	it('says when it is from, in the owner’s time zone, and when its payday has come', async () => {
 		const { facts } = await screen();
 		expect(fromText({ at: '2026-11-16T15:42:00.000Z', timeZone: 'America/New_York' })).toBe(

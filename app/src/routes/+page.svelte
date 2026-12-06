@@ -244,6 +244,7 @@
 				onremove={removeKept}
 				marking
 				markProblem={form?.paid?.problem}
+				markTyped={form?.paid?.typed}
 			>
 				{#snippet quickAdd()}
 					<QuickAdd

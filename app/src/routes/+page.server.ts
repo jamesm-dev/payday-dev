@@ -8,7 +8,7 @@ import { getDb } from '#lib/server/db/index.ts';
 import { loggable } from '#lib/server/errors.ts';
 import { log } from '#lib/server/log.ts';
 import { buildHomeScreen } from '#lib/server/money/home.ts';
-import { markPaidEarlyFromHome } from '#lib/server/money/homeMark.ts';
+import { markPaidEarlyFromHome, takeOffPart } from '#lib/server/money/homeMark.ts';
 import { readForm, requireOwner } from '#lib/server/money/request.ts';
 import { getOwner, ownerToday, setBalance } from '#lib/server/money/store.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -108,9 +108,19 @@ export const actions: Actions = {
 		const result = await markPaidEarlyFromHome(db, ownerId, await readForm(request), new Date());
 		if (!result.ok) {
 			if (result.status === 404) error(404, 'Not found');
-			return fail(400, { paid: { problem: result.problem } });
+			return fail(400, { paid: { problem: result.problem, typed: result.typed } });
 		}
 		setFlash(cookies, result.paid ? 'marked-paid' : 'marked-unpaid');
+		redirect(303, '/#kept-aside');
+	},
+
+	/** Takes one part paid early off a payment, putting it back in the number. */
+	takeOff: async ({ request, locals, cookies }) => {
+		const ownerId = requireOwner(locals);
+		const db = await getDb();
+		const result = await takeOffPart(db, ownerId, await readForm(request), new Date());
+		if (!result.ok) return fail(400, { paid: { problem: result.problem, typed: undefined } });
+		setFlash(cookies, 'marked-unpaid');
 		redirect(303, '/#kept-aside');
 	}
 };
