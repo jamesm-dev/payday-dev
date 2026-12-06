@@ -150,6 +150,10 @@ export type ReservedLine = Line & {
 	/** What is left to pay, in minor units and as a field's text: what "Paid early" starts from. */
 	leftMinor?: number;
 	leftField?: string;
+	/** Half of what is left, as words and as a field's text: "Paid early"'s second choice. */
+	half?: { amount: string; field: string };
+	/** Part of it is paid already (its grey check); the rest is what is kept aside. */
+	partPaid?: true;
 	/** The day the schedule's rule gave it (ISO), so the form names the right payment. */
 	originalDate?: string;
 	/** Still ahead of today: "Paid early" is offered (a payment already due is not early). */
@@ -300,12 +304,21 @@ export function presentHome(
 			today
 		);
 		const canMarkEarly = o.date > today && o.itemId && o.amount > 0;
+		const half = Math.round(o.amount / 2);
 		return {
 			...line(o),
 			originalDate: o.originalDate,
 			...(note ? { note } : {}),
+			...((o.paidSoFar ?? 0) > 0 ? { partPaid: true as const } : {}),
 			...(canMarkEarly
-				? { canMarkEarly: true, leftMinor: o.amount, leftField: decimalText(o.amount) }
+				? {
+						canMarkEarly: true,
+						leftMinor: o.amount,
+						leftField: decimalText(o.amount),
+						...(half > 0 && half < o.amount
+							? { half: { amount: money(half), field: decimalText(half) } }
+							: {})
+					}
 				: {})
 		};
 	};

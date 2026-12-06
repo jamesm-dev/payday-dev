@@ -1,14 +1,19 @@
 <script lang="ts">
-	import DateField from '#lib/ui/DateField.svelte';
+	import LazyDateField from '#lib/ui/LazyDateField.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import '#lib/styles/controls.css';
+	// The Paid early box loads only when needed; its look comes with the page, for the box the
+	// server draws without a script.
+	import '#lib/styles/modal.css';
 	import { onMount, untrack } from 'svelte';
-	import { beforeNavigate, invalidateAll } from '$app/navigation';
+	import { beforeNavigate, invalidateAll, pushState, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import HomeNumber from '#lib/home/HomeNumber.svelte';
 	import QuickAdd from '#lib/home/QuickAdd.svelte';
 	import { adopt, readQueue, unqueue, type Queued } from '#lib/offline/store.ts';
 	import type { PageProps } from './$types';
+	type PayBoxType = typeof import('#lib/ui/PayEarlyBox.svelte').default;
 
 	let { data, form }: PageProps = $props();
 	// A visitor who is not signed in gets the public home page (data.landing), which has no home data.
@@ -151,6 +156,50 @@
 		}
 	}
 
+	/*
+	 * The "Paid early" box. It is open when the page was asked for it (`?pay=`: Paid early without a
+	 * script, or a reload), when a payment in it was refused, or when Paid early opened it with a
+	 * script, which adds a history entry so the back button closes it.
+	 */
+	let payDismissed = $state(false);
+	const paying = $derived.by(() => {
+		if (typeof page.state.paying === 'string') return page.state.paying;
+		if (payDismissed) return undefined;
+		const typed = form?.paid?.typed;
+		return (
+			page.url.searchParams.get('pay') ??
+			(typed ? `${typed.itemId}~${typed.originalDate}` : undefined)
+		);
+	});
+	/** The box's code, fetched on the way to the first Paid early (not in the first JavaScript). */
+	let fetchedBox = $state<PayBoxType | null>(null);
+	const PayBox = $derived(data.PayBox ?? fetchedBox);
+	let fetching: Promise<PayBoxType> | null = null;
+	function fetchBox() {
+		fetching ??= import('#lib/ui/PayEarlyBox.svelte').then((m) => (fetchedBox = m.default));
+		return fetching;
+	}
+	async function openPay(event: SubmitEvent, key: string) {
+		event.preventDefault();
+		try {
+			if (!PayBox) await fetchBox();
+		} catch {
+			// The code would not load (an update replaced it, or no signal): the plain link instead.
+			location.assign(`${resolve('/')}?pay=${encodeURIComponent(key)}`);
+			return;
+		}
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve()d, then adds ?pay=
+		pushState(`${resolve('/')}?pay=${encodeURIComponent(key)}`, { paying: key });
+	}
+	function closePay() {
+		if (page.state.paying) {
+			history.back();
+		} else {
+			payDismissed = true;
+			replaceState(resolve('/'), {});
+		}
+	}
+
 	function removeKept(id: string) {
 		unqueue(id);
 		refreshQueue();
@@ -188,7 +237,7 @@
 				/>
 				{#if problems.amount}<p class="problem">{problems.amount}</p>{/if}
 			</div>
-			<DateField
+			<LazyDateField
 				id="balance-asOf"
 				name="asOf"
 				label="True on"
@@ -245,6 +294,8 @@
 				marking
 				markProblem={form?.paid?.problem}
 				markTyped={form?.paid?.typed}
+				onpay={openPay}
+				onpaynear={() => void fetchBox().catch(() => {})}
 			>
 				{#snippet quickAdd()}
 					<QuickAdd
@@ -264,6 +315,16 @@
 				{/snippet}
 				{#snippet balanceForm()}{@render updateBalance(home.today, home.stale)}{/snippet}
 			</HomeNumber>
+			{#if PayBox}
+				<PayBox
+					items={(shown?.view ?? home).reserved}
+					{paying}
+					closeHref={resolve('/')}
+					markProblem={form?.paid?.problem}
+					markTyped={form?.paid?.typed}
+					onclose={closePay}
+				/>
+			{/if}
 		{:else if home.state === 'no-balance'}
 			<p class="eyebrow">Safe to spend</p>
 			<Notice tone="caution" title="Your balance is missing">

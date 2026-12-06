@@ -583,7 +583,7 @@ export type PartResult = { ok: true; id: number } | { ok: false; message: string
 
 const NO_SUCH_PAYMENT = 'That payment could not be found. Go back and try again.';
 const PART_NOT_EARLY = 'This payment is due today or has passed, so it cannot be paid early.';
-const PART_WHOLE_MARK = 'This one is marked paid early. Tap Undo paid early on the plan first.';
+const PART_WHOLE_MARK = 'This one is marked paid early. Tap Undo on the plan first.';
 export const PART_STALE = 'This was already updated. Check the amount and try again.';
 
 /** Why a skip or a move was refused while parts stand, in words ready to show. */
@@ -862,8 +862,7 @@ export async function listOverrides(
 }
 
 /** Why a skip was refused, in words ready to show. */
-export const SKIP_REFUSED_EARLY =
-	'This one is marked paid early. Tap Undo paid early on the plan first.';
+export const SKIP_REFUSED_EARLY = 'This one is marked paid early. Tap Undo on the plan first.';
 
 /** Why a date change or an Undo was refused while a whole early mark stands, in words ready to show. */
 export const MOVE_REFUSED_EARLY =

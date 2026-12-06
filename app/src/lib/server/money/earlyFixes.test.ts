@@ -47,9 +47,7 @@ describe('TSK-7642D5 a skip is refused while the occurrence is marked paid early
 			originalDate: d('2026-11-01')
 		});
 		expect(result).toEqual({ ok: false, message: SKIP_REFUSED_EARLY });
-		expect(SKIP_REFUSED_EARLY).toBe(
-			'This one is marked paid early. Tap Undo paid early on the plan first.'
-		);
+		expect(SKIP_REFUSED_EARLY).toBe('This one is marked paid early. Tap Undo on the plan first.');
 		const c = await computeSafe(db, 1, T0);
 		if (c.state !== 'ready') throw new Error(c.state);
 		expect(c.result.paidEarly.map((e) => e.occurrence.itemId)).toEqual(['2']);

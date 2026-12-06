@@ -38,7 +38,10 @@ const TEXT_PAIRS = [
 	['accent', 'surface-2'],
 	['warn', 'bg'],
 	['warn', 'surface'],
-	['warn', 'surface-2']
+	['warn', 'surface-2'],
+	['success', 'bg'],
+	['success', 'surface'],
+	['on-accent', 'success']
 ] as const;
 
 describe('TSK-DE00C5 tokens define one dark palette with AA text contrast', () => {

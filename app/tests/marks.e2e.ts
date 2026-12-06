@@ -28,6 +28,7 @@ const items = (labels: Record<string, Pick<Item, 'group' | 'optional'>> = {}) =>
 async function editLabels(page: Page, name: string, group: string, optional: boolean) {
 	await page.goto('/schedule');
 	await page.getByRole('link', { name, exact: true }).click();
+	await page.getByRole('button', { name: 'Edit this bill' }).click();
 	await page.getByLabel('Group', { exact: true }).fill(group);
 	await page.getByRole('checkbox', { name: /^Optional: I can skip/ }).setChecked(optional);
 	await page.getByRole('button', { name: 'Save changes' }).click();
@@ -65,6 +66,7 @@ test.describe('TSK-C13066 grouping a bill, and marking one optional and one paid
 
 		// The edit form shows what was saved.
 		await page.getByRole('link', { name: 'Internet', exact: true }).click();
+		await page.getByRole('button', { name: 'Edit this bill' }).click();
 		await expect(page.getByLabel('Group', { exact: true })).toHaveValue('Utilities');
 		await expect(page.getByRole('checkbox', { name: /^Optional: I can skip/ })).toBeChecked();
 
@@ -74,6 +76,10 @@ test.describe('TSK-C13066 grouping a bill, and marking one optional and one paid
 			.getByRole('button', { name: /^Paid early: Phone,/ })
 			.first()
 			.click();
+		// The same box as on Home: the whole of it is ticked, and Pay marks it.
+		const box = page.getByRole('dialog', { name: 'Paid early: Phone' });
+		await expect(box.getByRole('radio', { name: /^Full/ })).toBeChecked();
+		await box.getByRole('button', { name: 'Pay' }).click();
 		await expect(page).toHaveURL(/\/plan#paycheck-\d{4}-\d{2}-\d{2}$/);
 		const undo = page.getByRole('button', { name: /^Undo paid early: Phone,/ });
 		await expect(undo).toHaveCount(1);
@@ -151,6 +157,10 @@ test.describe('TSK-500C4F paying a later bill early on the plan, at phone size',
 			.getByRole('button', { name: new RegExp(`^Paid early: ${line.name}, `) })
 			.first()
 			.click();
+		// Due after the next payday, so the box says it comes off the number.
+		const box = page.getByRole('dialog', { name: `Paid early: ${line.name}` });
+		await expect(box).toContainText('It comes off your number now');
+		await box.getByRole('button', { name: 'Pay' }).click();
 		await expect(page).toHaveURL(new RegExp(`/plan#paycheck-${target.payday}$`));
 		await expect(card.locator('li[data-paid="yes"]')).toContainText('Paid early on');
 
@@ -191,9 +201,10 @@ test.describe('TSK-500C4F paying a later bill early on the plan, at phone size',
 });
 
 test.describe('TSK-342C1F paying a bill early from the home screen, at phone size', () => {
-	test('a bill due before the next payday is marked there, the number stays, and it comes off', async ({
-		page
-	}) => {
+	test('TSK-e6eba6 a bill due before the next payday is paid early from its box, whole or half, and it comes off', async ({
+		page,
+		browser
+	}, info) => {
 		const household = items();
 		const next = nextPayday(household, [], today())!;
 		// The first bill dated after today and on or before the next payday: kept aside in the number.
@@ -223,19 +234,38 @@ test.describe('TSK-342C1F paying a bill early from the home screen, at phone siz
 		);
 		const kept = page.getByTestId('reserved');
 		const row = kept.getByRole('listitem').filter({ hasText: name });
-		await expect(row.first()).toBeVisible();
-		await row
+		const paidEarly = row
 			.getByRole('button', { name: new RegExp(`^Paid early: ${name}, `) })
-			.first()
-			.click();
+			.first();
+		const box = page.getByRole('dialog', { name: `Paid early: ${name}` });
+		await expect(row.first()).toBeVisible();
+		// Still to pay: a ring on its left, no check.
+		await expect(row.first().locator('.check.due')).toHaveCount(1);
 
-		// Back on the home screen with the flash; the number is as it was and the line shows paid early.
+		// Paid early opens the box over the page, Full ticked; the back button closes it.
+		await paidEarly.click();
+		await expect(box).toBeVisible();
+		await expect(page).toHaveURL(/\?pay=/);
+		await expect(box.getByRole('radio', { name: /^Full/ })).toBeChecked();
+		await expect(box.getByRole('radio', { name: /^Half/ })).not.toBeChecked();
+		await expect(box.getByLabel('Amount you paid')).toBeHidden();
+		await page.goBack();
+		await expect(box).toBeHidden();
+		await expect(page).not.toHaveURL(/\?pay=/);
+
+		// Full: back on the home screen with the flash; the number is as it was, the line shows paid
+		// early with the green check.
+		await paidEarly.click();
+		await box.getByRole('button', { name: 'Pay', exact: true }).click();
 		await expect(page).toHaveURL(/\/#kept-aside$/);
 		await expect(page.getByRole('status')).toContainText('Marked paid early.');
 		expect(toMinor(await number.innerText())).toBe(before);
 		const early = page.getByTestId('paid-early-lines');
 		await expect(early).toContainText(name);
 		await expect(early).toContainText('Paid early on');
+		await expect(
+			early.getByRole('listitem').filter({ hasText: name }).first().locator('.check.paid')
+		).toHaveCount(1);
 
 		// Take the mark off: the household is as the other projects expect it.
 		await early
@@ -243,6 +273,52 @@ test.describe('TSK-342C1F paying a bill early from the home screen, at phone siz
 			.first()
 			.click();
 		await expect(page.getByTestId('paid-early-lines')).toHaveCount(0);
+		expect(toMinor(await number.innerText())).toBe(before);
+
+		// Half: the rest stays kept aside, with a grey check and what is left; Take off puts it back.
+		await paidEarly.click();
+		await box.getByRole('radio', { name: /^Half/ }).check();
+		await box.getByRole('button', { name: 'Pay', exact: true }).click();
+		await expect(page.getByRole('status')).toContainText('Marked paid early.');
+		expect(toMinor(await number.innerText())).toBe(before);
+		await expect(row.first().locator('.check.part')).toHaveCount(1);
+		await expect(row.first().getByTestId('line-note')).toContainText(' left of ');
+		await page
+			.getByTestId('parts-paid')
+			.getByRole('button', { name: new RegExp(`^Take off .*: ${name}$`) })
+			.first()
+			.click();
+		await expect(page.getByTestId('parts-paid')).toHaveCount(0);
+		await expect(row.first().locator('.check.due')).toHaveCount(1);
+		expect(toMinor(await number.innerText())).toBe(before);
+
+		// Without a script: Paid early is a link to the page with the box open. Another amount shows
+		// its field once ticked; too much is refused in the box, keeping what was typed; Close leaves.
+		const plain = await browser.newContext({ ...info.project.use, javaScriptEnabled: false });
+		const noScript = await plain.newPage();
+		await noScript.goto('/');
+		const plainRow = noScript
+			.getByTestId('reserved')
+			.getByRole('listitem')
+			.filter({ hasText: name });
+		await plainRow
+			.getByRole('button', { name: new RegExp(`^Paid early: ${name}, `) })
+			.first()
+			.click();
+		await expect(noScript).toHaveURL(/\?pay=/);
+		const plainBox = noScript.getByRole('dialog', { name: `Paid early: ${name}` });
+		await expect(plainBox).toBeVisible();
+		await expect(plainBox.getByLabel('Amount you paid')).toBeHidden();
+		await plainBox.getByRole('radio', { name: 'Another amount' }).check();
+		await plainBox.getByLabel('Amount you paid').fill('999,999.00');
+		await plainBox.getByRole('button', { name: 'Pay', exact: true }).click();
+		await expect(plainBox.getByRole('alert')).toContainText('That is more than is left');
+		await expect(plainBox.getByRole('radio', { name: 'Another amount' })).toBeChecked();
+		await expect(plainBox.getByLabel('Amount you paid')).toHaveValue('999,999.00');
+		await plainBox.getByRole('link', { name: 'Close' }).click();
+		await expect(noScript).toHaveURL(/\/$/);
+		await expect(noScript.getByRole('dialog')).toBeHidden();
+		await plain.close();
 		expect(toMinor(await number.innerText())).toBe(before);
 
 		if (moved) {
@@ -281,6 +357,7 @@ test.describe('saving a bill says so', () => {
 	test('saving a bill unchanged shows "Changes saved." on the list', async ({ page }) => {
 		await page.goto('/schedule');
 		await page.getByRole('link', { name: 'Phone', exact: true }).click();
+		await page.getByRole('button', { name: 'Edit this bill' }).click();
 		await page.getByRole('button', { name: 'Save changes' }).click();
 		await expect(page).toHaveURL(/\/schedule$/);
 		await expect(page.getByRole('status').filter({ hasText: 'Changes saved.' })).toBeVisible();

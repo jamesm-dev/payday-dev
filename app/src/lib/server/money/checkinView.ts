@@ -651,10 +651,14 @@ export async function presentDone(db: Db, ownerId: number, now: Date): Promise<D
 		carried,
 		home: await buildHome(db, ownerId, now),
 		first: first
-			? presentPaycheck(first, today, currency, {
-					items: plan.items,
-					paid: await paidOccurrences(db, ownerId, plan.items)
-				})
+			? presentPaycheck(
+					first,
+					today,
+					currency,
+					{ items: plan.items, paid: await paidOccurrences(db, ownerId, plan.items) },
+					// Where the number's window ends, as on the plan: the same card says the same.
+					first.payday > today ? first.payday : first.ends
+				)
 			: null
 	};
 }

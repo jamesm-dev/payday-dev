@@ -9,11 +9,12 @@ import { payEarly } from '#lib/server/money/homeMark.ts';
 import { buildPlan } from '#lib/server/money/planView.ts';
 import { seedHousehold } from '#lib/server/money/seed.ts';
 import { setBalance } from '#lib/server/money/store.ts';
+import PayEarlyBox, { type Payable } from '#lib/ui/PayEarlyBox.svelte';
 import PaycheckCard from './PaycheckCard.svelte';
 
 const T0 = new Date('2026-10-16T12:00:00Z');
 
-async function rentCard(part = false) {
+async function rentCard(part: boolean | 'whole' = false) {
 	const db = await freshDb();
 	await db.insert(owner).values({ id: 1 });
 	await seedHousehold(db, { production: false, now: T0, loans: false });
@@ -22,7 +23,13 @@ async function rentCard(part = false) {
 		await payEarly(
 			db,
 			1,
-			{ itemId: '2', originalDate: '2026-11-01', paid: 'yes', amount: '500', shownLeft: '120000' },
+			{
+				itemId: '2',
+				originalDate: '2026-11-01',
+				paid: 'yes',
+				amount: part === 'whole' ? '1200' : '500',
+				shownLeft: '120000'
+			},
 			T0,
 			{ window: false }
 		);
@@ -35,31 +42,57 @@ async function rentCard(part = false) {
 	return paycheck;
 }
 
-describe('TSK-e6eba6 the plan card asks how much', () => {
-	it('fills the amount with what is left, carries it as shownLeft, and offers Take off for a part', async () => {
+describe('TSK-e6eba6 the plan card: Paid early opens the same box as Home, and each bill has its check', () => {
+	it('Paid early is a button that opens the box, by the page with it open when there is no script', async () => {
 		const paycheck = await rentCard(true);
 		const html = render(PaycheckCard, { props: { paycheck, marking: true } }).body;
-		expect(html).toMatch(/name="amount"[^>]*value="700\.00"/);
-		expect(html).toContain('name="shownLeft" value="70000"');
+		expect(html).toContain('name="pay" value="2~2026-11-01"');
+		expect(html).toContain('aria-controls="pay-early"');
+		// Nothing of the old inline form: the box asks how much.
+		expect(html).not.toContain('name="shownLeft"');
+		expect(html).not.toContain('How much');
 		expect(html).toContain('$700.00 left of $1,200.00');
 		expect(html).toContain('action="?/takeOff"');
 	});
 
-	it('shows a refusal beside its own payment, keeping what was typed', async () => {
-		const paycheck = await rentCard();
-		const html = render(PaycheckCard, {
-			props: {
-				paycheck,
-				marking: true,
-				refused: {
-					itemId: '2',
-					originalDate: '2026-11-01',
-					amount: '5000',
-					problem: 'That is more than is left ($1,200.00).'
-				}
-			}
+	it('the box offers what is left, its half, or another amount, and sends the paycheck back', async () => {
+		const paycheck = await rentCard(true);
+		const rent = paycheck.covers.find((c) => c.itemId === '2' && c.originalDate === '2026-11-01')!;
+		expect(rent).toMatchObject({
+			left: '$700.00',
+			leftField: '700.00',
+			leftMinor: 70000,
+			half: { amount: '$350.00', field: '350.00' }
+		});
+		const items: Payable[] = [
+			{ ...rent, amount: rent.left, payday: paycheck.iso, held: rent.heldNow }
+		];
+		const html = render(PayEarlyBox, {
+			props: { items, paying: '2~2026-11-01', closeHref: '/plan', onclose: () => {} }
 		}).body;
-		expect(html).toMatch(/name="amount"[^>]*value="5000"/);
-		expect(html).toContain('That is more than is left');
+		expect(html).toMatch(/name="amount" value="700\.00" checked/);
+		expect(html).toMatch(/name="amount" value="350\.00"(?! checked)/);
+		expect(html).toContain('name="shownLeft" value="70000"');
+		expect(html).toContain(`name="payday" value="${paycheck.iso}"`);
+		expect(html).toContain(`href="/plan#paycheck-${paycheck.iso}"`);
+	});
+
+	it('a bill paid in full has the green check, a part paid the grey one, one still to pay a ring', async () => {
+		const states = (paycheck: Awaited<ReturnType<typeof rentCard>>) => {
+			const html = render(PaycheckCard, { props: { paycheck, marking: true } }).body;
+			return [...html.matchAll(/class="check (\w+)[ "]/g)].map((m) => m[1]);
+		};
+		const before = await rentCard();
+		const after = await rentCard(true);
+		const rentAt = (p: typeof before) =>
+			p.covers.findIndex((c) => c.itemId === '2' && c.originalDate === '2026-11-01');
+		expect(states(before)).toHaveLength(before.covers.length);
+		expect(states(before)[rentAt(before)]).toBe('due');
+		expect(states(after)[rentAt(after)]).toBe('part');
+		const whole = await rentCard('whole');
+		expect(states(whole)[rentAt(whole)]).toBe('paid');
+		// The plan card without marks (after a payday update) shows the checks too.
+		const plain = render(PaycheckCard, { props: { paycheck: before } }).body;
+		expect(plain).toContain('class="check due');
 	});
 });

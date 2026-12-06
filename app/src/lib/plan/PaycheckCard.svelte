@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { PaycheckView } from '#lib/server/money/planView.ts';
+	import CheckMark from '#lib/ui/CheckMark.svelte';
 	import KebabMenu from '#lib/ui/KebabMenu.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 
@@ -8,19 +9,24 @@
 		paycheck,
 		heading = false,
 		marking = false,
-		refused = null
+		onpay
 	}: {
 		paycheck: PaycheckView;
 		heading?: boolean;
 		/** On the Plan page: a Paid early button on each bill, and the list's three downloads. */
 		marking?: boolean;
-		/** A "Paid early" that was refused: what was typed stays in its field, the words show beside it. */
-		refused?: { itemId: string; originalDate: string; amount: string; problem: string } | null;
+		/** Paid early was tapped, with a script: the page opens its box instead of loading again. */
+		onpay?: (event: SubmitEvent, key: string) => void;
 	} = $props();
 
-	/** The mark button's words: a bill on the plan is still ahead, so a mark means paid early. */
-	function markWord(line: { paid: boolean; paidEarly: boolean }) {
-		return line.paidEarly ? 'Undo paid early' : line.paid ? 'Undo paid' : 'Paid early';
+	type Line = PaycheckView['covers'][number];
+	/** Paid, or settled at a payday update: green. Part paid early: grey. Still to pay: a ring. */
+	const checkOf = (line: Line) =>
+		line.paid || line.paidEarly || line.answered ? 'paid' : line.parts.length > 0 ? 'part' : 'due';
+
+	/** What Undo takes off, for its full name: a bill on the plan is still ahead, so a mark means paid early. */
+	function undoWhat(line: { paidEarly: boolean }) {
+		return line.paidEarly ? 'Undo paid early' : 'Undo paid';
 	}
 
 	const FORMATS = [
@@ -80,7 +86,8 @@
 	{:else}
 		<ul class="lines" data-testid="covers">
 			{#each paycheck.covers as line, i (i)}
-				<li data-paid={line.paid ? 'yes' : undefined} class:marked={marking}>
+				<li data-paid={line.paid ? 'yes' : undefined} class="checked" class:marked={marking}>
+					<CheckMark state={checkOf(line)} />
 					<span class="main"
 						>{line.name}<span class="sub"
 							>{line.date}
@@ -107,40 +114,26 @@
 								<button
 									class="btn quiet small"
 									type="submit"
-									aria-label={`${markWord(line)}: ${line.name}, ${line.date}`}
-									>{markWord(line)}</button
+									aria-label={`${undoWhat(line)}: ${line.name}, ${line.date}`}>Undo</button
 								>
 							</form>
 						{:else if line.canPay}
-							{@const mine =
-								refused !== null &&
-								refused.itemId === line.itemId &&
-								refused.originalDate === line.originalDate}
-							<form method="POST" action="?/paid" class="mark pay">
-								<input type="hidden" name="itemId" value={line.itemId} />
-								<input type="hidden" name="originalDate" value={line.originalDate} />
-								<input type="hidden" name="payday" value={paycheck.iso} />
-								<input type="hidden" name="paid" value="yes" />
-								<input type="hidden" name="shownLeft" value={line.leftMinor} />
-								<div class="field">
-									<label for={`amt-${paycheck.iso}-${line.itemId}-${line.originalDate}`}
-										>How much</label
-									>
-									<input
-										id={`amt-${paycheck.iso}-${line.itemId}-${line.originalDate}`}
-										name="amount"
-										inputmode="decimal"
-										autocomplete="off"
-										value={mine ? refused?.amount : line.leftField}
-										aria-invalid={mine ? 'true' : undefined}
-									/>
-								</div>
+							{@const key = `${line.itemId}~${line.originalDate}`}
+							<!-- A button, as it opens a box; without a script, this page again with the box open. -->
+							<form
+								method="GET"
+								action={resolve('/plan')}
+								class="mark"
+								onsubmit={(event) => onpay?.(event, key)}
+							>
+								<input type="hidden" name="pay" value={key} />
 								<button
 									class="btn quiet small"
 									type="submit"
-									aria-label={`Paid early: ${line.name}, ${line.date}`}>Paid early</button
+									aria-label={`Paid early: ${line.name}, ${line.date}`}
+									aria-haspopup="dialog"
+									aria-controls="pay-early">Paid early</button
 								>
-								{#if mine}<p class="problem" role="alert">{refused?.problem}</p>{/if}
 							</form>
 						{/if}
 						{#each line.parts as part (part.id)}
@@ -252,23 +245,24 @@
 	}
 
 	/*
-	 * A bill with its Paid button: name and date on the left, the amount and the button level on one
-	 * line, centred on each other. On a phone the button drops under the name and amount, full width,
-	 * so nothing overlaps.
+	 * A bill: its check on the left, then the name and date, then the amount. On the Plan its button
+	 * (Paid early, Undo) sits beside them from 48rem, and under them on a phone, full width. A part
+	 * paid early has its own line under the bill, with Take off.
 	 */
-	.marked {
+	.checked {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		gap: var(--space-2) var(--space-4);
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		gap: var(--space-2) var(--space-3);
 		align-items: center;
 	}
 
-	.marked .money {
+	.checked .money {
 		justify-self: end;
 	}
 
-	.mark {
-		grid-column: 1 / -1;
+	.mark,
+	.part {
+		grid-column: 2 / -1;
 		margin: 0;
 	}
 
@@ -282,41 +276,12 @@
 		color: var(--color-text);
 	}
 
-	/* The amount to pay and its button on one line, the field taking what the button leaves. */
-	.mark.pay {
-		grid-column: 1 / -1;
-	}
-
-	.pay {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-2);
-		align-items: flex-end;
-	}
-
-	.pay .field {
-		flex: 1 1 8rem;
-		margin: 0;
-	}
-
-	.pay .btn {
-		flex: 0 0 auto;
-		width: auto;
-	}
-
-	.pay .problem {
-		flex-basis: 100%;
-		margin: 0;
-	}
-
 	.part {
-		grid-column: 1 / -1;
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--space-2) var(--space-4);
 		align-items: center;
 		justify-content: space-between;
-		margin: 0;
 	}
 
 	.part .btn {
@@ -324,12 +289,12 @@
 	}
 
 	@media (min-width: 48rem) {
-		.marked {
-			grid-template-columns: minmax(0, 1fr) auto 7.5rem;
+		.checked.marked {
+			grid-template-columns: auto minmax(0, 1fr) auto 9rem;
 		}
 
 		.mark {
-			grid-column: auto;
+			grid-column: -2 / -1;
 		}
 	}
 

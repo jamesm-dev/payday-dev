@@ -61,6 +61,12 @@ export type PaycheckView = {
 		canPay: boolean;
 		leftMinor: number;
 		leftField: string;
+		/** "$700.00": what is left, the "Full" choice in the Paid early box. */
+		left: string;
+		/** Half of what is left, the box's "Half" choice, when it is a real part of it. */
+		half?: { amount: string; field: string };
+		/** Due by the next payday: the number already holds it back, so paying it early leaves the number as it is. */
+		heldNow: boolean;
 		/** The parts paid early on it, each of which can be taken off. */
 		parts: { id: string; amount: string; paidOn: string }[];
 		/** A carry in a payment after the next payday: the carry, not the payment, is held back now. */
@@ -131,6 +137,7 @@ export function presentPaycheck(
 					) ?? null;
 			}
 			const canPay = !paid && !o.paidEarly && !o.answered && left > 0;
+			const half = Math.round(left / 2);
 			return [
 				{
 					name: o.name,
@@ -150,6 +157,11 @@ export function presentPaycheck(
 					canPay,
 					leftMinor: left,
 					leftField: decimalText(left),
+					left: money(left),
+					heldNow: next !== null && o.date <= next,
+					...(canPay && half > 0 && half < left
+						? { half: { amount: money(half), field: decimalText(half) } }
+						: {}),
 					// Under a standing whole mark the parts are inside it: nothing to take off (Undo first).
 					parts: (paid ? [] : (entry?.parts ?? [])).map((part) => ({
 						id: part.id,

@@ -104,6 +104,8 @@
 	--color-warn: #ff5c61;
 	/* Needs a look soon, but nothing is wrong yet: an out-of-date balance. Also always with words. */
 	--color-caution: #ffbf47;
+	/* Done: a bill paid in full (its green check). Always beside words that say so. */
+	--color-success: #3fb950;
 	/* Decoration only (the glow behind the page): too dark to be text. */
 	--color-glow: #df040a;
 }

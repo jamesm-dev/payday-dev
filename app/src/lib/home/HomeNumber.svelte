@@ -14,7 +14,9 @@
 		markTyped,
 		marking = false,
 		pending = [],
-		onremove
+		onremove,
+		onpay,
+		onpaynear
 	}: {
 		view: Ready;
 		balanceForm?: Snippet;
@@ -28,16 +30,18 @@
 		pending?: PendingLine[];
 		/** Removes a refused one from the phone. */
 		onremove?: (id: string) => void;
+		/** Paid early was tapped: open its box. Without it, the tap is a plain link to `?pay=`. */
+		onpay?: (event: SubmitEvent, key: string) => void;
+		/** A finger or a mouse is on its way to Paid early: a moment to fetch the box. */
+		onpaynear?: () => void;
 	} = $props();
-	/** The refused "Paid early" has its own row on the page: its words sit there, not at the top. */
+
+	type Reserved = Ready['reserved'][number];
+	const keyOf = (r: { itemId?: string; originalDate?: string }) => `${r.itemId}~${r.originalDate}`;
+	const payable = (r: Reserved) => marking && !!r.canMarkEarly && !!r.itemId;
+	/** The refused "Paid early" has its own box (PayBox): its words sit there, not at the top. */
 	const rowShowsProblem = $derived(
-		!!markTyped &&
-			view.reserved.some(
-				(r) =>
-					r.canMarkEarly &&
-					r.itemId === markTyped.itemId &&
-					r.originalDate === markTyped.originalDate
-			)
+		!!markTyped && view.reserved.some((r) => payable(r) && keyOf(r) === keyOf(markTyped))
 	);
 	const spent = $derived(view.expenses.length > 0 || pending.length > 0);
 
@@ -181,7 +185,7 @@
 	{#if marking && (view.reserved.some((r) => r.canMarkEarly) || view.paidEarlyLines.length > 0)}
 		<p class="muted" data-testid="paid-early-help">
 			Paid one already? Tap Paid early. Your number stays the same: the money was kept aside for it.
-			Paid only part? Change the amount first.
+			Paid only part? Choose half, or type the amount.
 		</p>
 	{/if}
 	{#if marking && markProblem && !rowShowsProblem}<p class="problem" role="alert">
@@ -190,7 +194,8 @@
 	{#if view.reserved.length > 0}
 		<ul class="lines" data-testid="reserved">
 			{#each view.reserved as item, i (i)}
-				<li class:marked={marking && item.canMarkEarly && item.itemId}>
+				<li class="checked" class:marked={payable(item)}>
+					{@render check(item.partPaid ? 'part' : 'due')}
 					<span class="main"
 						>{item.name}<span class="sub"
 							>{item.date}{#if item.missed}
@@ -200,33 +205,25 @@
 						></span
 					>
 					<span class="money">{item.amount}</span>
-					{#if marking && item.canMarkEarly && item.itemId}
-						{@const mine =
-							!!markTyped &&
-							markTyped.itemId === item.itemId &&
-							markTyped.originalDate === item.originalDate}
-						<form method="POST" action="?/paid" class="mark pay">
-							<input type="hidden" name="itemId" value={item.itemId} />
-							<input type="hidden" name="originalDate" value={item.originalDate} />
-							<input type="hidden" name="paid" value="yes" />
-							<input type="hidden" name="shownLeft" value={item.leftMinor} />
-							<div class="field">
-								<label for={`amt-${item.itemId}-${item.originalDate}`}>How much</label>
-								<input
-									id={`amt-${item.itemId}-${item.originalDate}`}
-									name="amount"
-									inputmode="decimal"
-									autocomplete="off"
-									value={mine ? markTyped?.amount : item.leftField}
-									aria-invalid={mine ? 'true' : undefined}
-								/>
-							</div>
+					{#if payable(item)}
+						{@const key = keyOf(item)}
+						<!-- Without a script, the page again with its box open. -->
+						<form
+							method="GET"
+							action={resolve('/')}
+							class="mark"
+							onsubmit={(event) => onpay?.(event, key)}
+						>
+							<input type="hidden" name="pay" value={key} />
 							<button
 								class="btn quiet small"
 								type="submit"
-								aria-label={`Paid early: ${item.name}, ${item.date}`}>Paid early</button
+								aria-label={`Paid early: ${item.name}, ${item.date}`}
+								aria-haspopup="dialog"
+								aria-controls="pay-early"
+								onpointerenter={onpaynear}
+								onfocus={onpaynear}>Paid early</button
 							>
-							{#if mine}<p class="problem" role="alert">{markProblem}</p>{/if}
 						</form>
 					{/if}
 				</li>
@@ -237,7 +234,8 @@
 	{#if (view.parts ?? []).length > 0}
 		<ul class="lines" data-testid="parts-paid">
 			{#each view.parts ?? [] as part (part.id)}
-				<li class:marked={marking && part.canTakeOff}>
+				<li class="checked" class:marked={marking && part.canTakeOff}>
+					{@render check('part')}
 					<span class="main"
 						>{part.text}: {part.name}<span class="sub">{part.paidOn}. {part.due}</span></span
 					>
@@ -258,7 +256,8 @@
 	{#if view.paidEarlyLines.length > 0}
 		<ul class="lines" data-testid="paid-early-lines">
 			{#each view.paidEarlyLines as item (`${item.itemId}|${item.originalDate}`)}
-				<li class:marked={marking}>
+				<li class="checked" class:marked={marking}>
+					{@render check('paid')}
 					<span class="main"
 						>{item.name}<span class="sub"
 							>{item.date} <span class="label paid">Paid early on {item.paidOn}</span></span
@@ -272,7 +271,7 @@
 							<button
 								class="btn quiet small"
 								type="submit"
-								aria-label={`Undo paid early: ${item.name}, ${item.date}`}>Undo paid early</button
+								aria-label={`Undo paid early: ${item.name}, ${item.date}`}>Undo</button
 							>
 						</form>{/if}
 				</li>
@@ -280,6 +279,18 @@
 		</ul>
 	{/if}
 {/if}
+
+{#snippet check(state: 'paid' | 'part' | 'due')}
+	<!-- The same as #lib/ui/CheckMark.svelte, inline: a shared component costs the home screen a script file. -->
+	<svg class="check {state}" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+		{#if state === 'due'}
+			<circle cx="12" cy="12" r="9.25" />
+		{:else}
+			<circle cx="12" cy="12" r="10" />
+			<path d="M8 12.5 11 15.5 16.5 9" />
+		{/if}
+	</svg>
+{/snippet}
 
 {#if view.setAsides.length > 0}
 	<h2>Being saved for a little each payday</h2>
@@ -330,20 +341,23 @@
 		font-weight: 600;
 	}
 
-	/* A bill with its Paid early button: the button drops under the name and amount on a phone. */
-	.marked {
+	/*
+	 * A row of what is spoken for: its check on the left, then the name and the amount. Its button
+	 * (Paid early, Take off, Undo) sits beside them from 48rem, and under them on a phone.
+	 */
+	.checked {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		gap: var(--space-2) var(--space-4);
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		gap: var(--space-2) var(--space-3);
 		align-items: center;
 	}
 
-	.marked .money {
+	.checked .money {
 		justify-self: end;
 	}
 
 	.mark {
-		grid-column: 1 / -1;
+		grid-column: 2 / -1;
 		margin: 0;
 	}
 
@@ -357,40 +371,14 @@
 		color: var(--color-text);
 	}
 
-	/* The amount to pay and its button on one line, the field taking what the button leaves. */
-	.mark.pay {
-		grid-column: 1 / -1;
-	}
-
-	.pay {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-2);
-		align-items: flex-end;
-	}
-
-	.pay .field {
-		flex: 1 1 8rem;
-		margin: 0;
-	}
-
-	.pay .btn {
-		flex: 0 0 auto;
-		width: auto;
-	}
-
-	.pay .problem {
-		flex-basis: 100%;
-		margin: 0;
-	}
-
 	@media (min-width: 48rem) {
-		.marked {
-			grid-template-columns: minmax(0, 1fr) auto 9rem;
+		.checked.marked {
+			grid-template-columns: auto minmax(0, 1fr) auto 9rem;
 		}
 
+		/* The last column, also on a part's row, which has no amount. */
 		.mark {
-			grid-column: auto;
+			grid-column: -2 / -1;
 		}
 	}
 

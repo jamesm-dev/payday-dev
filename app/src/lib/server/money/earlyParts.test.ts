@@ -113,6 +113,41 @@ describe('TSK-e6eba6 "Paid early" asks how much', () => {
 		expect((await home(db)).paidEarlyLines).toEqual([expect.objectContaining({ itemId: '4' })]);
 	});
 
+	it('offers half of what is left; "another amount" pays the one typed beside it, and never an empty one', async () => {
+		const db = await household();
+		const card = (await home(db)).reserved.find((r) => r.itemId === String(CARD))!;
+		expect(card.half).toEqual({ amount: '$30.00', field: '30.00' });
+		expect(card.partPaid).toBeUndefined();
+
+		// Left empty, it is refused and saves nothing: it is never read as the whole.
+		const other = (typed: string) => ({
+			...pay(CARD, '2026-10-28', 'other', 6000),
+			otherAmount: typed
+		});
+		expect(await markPaidEarlyFromHome(db, 1, other(''), T0)).toMatchObject({
+			ok: false,
+			status: 400
+		});
+		// Too much is refused, keeping what was typed for the field beside the choice.
+		expect(await markPaidEarlyFromHome(db, 1, other('70'), T0)).toMatchObject({
+			ok: false,
+			typed: { itemId: String(CARD), originalDate: '2026-10-28', amount: '70' }
+		});
+		expect(await rows(db)).toEqual([]);
+		expect((await home(db)).reserved.find((r) => r.itemId === String(CARD))).toEqual(card);
+
+		expect(await markPaidEarlyFromHome(db, 1, other('25'), T0)).toEqual({
+			ok: true,
+			paid: true,
+			part: true
+		});
+		expect((await home(db)).reserved.find((r) => r.itemId === String(CARD))).toMatchObject({
+			partPaid: true,
+			leftMinor: 3500,
+			half: { amount: '$17.50', field: '17.50' }
+		});
+	});
+
 	it('a smaller amount is a part: the rest stays on the list as "left of"', async () => {
 		const db = await household();
 		const result = await markPaidEarlyFromHome(db, 1, pay(CARD, '2026-10-28', '25', 6000), T0);

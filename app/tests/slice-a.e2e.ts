@@ -49,6 +49,45 @@ test.describe('page headers', () => {
 	});
 });
 
+test.describe('the back arrow', () => {
+	test('sits above the title as a chevron and a name, the page above when nothing came before', async ({
+		page
+	}) => {
+		await page.goto(`/schedule/${ITEM_ID.rent}`);
+		const back = page.getByRole('link', { name: 'Back to Pay and bills' });
+		await expect(back).toHaveAttribute('href', /\/schedule$/);
+		await expect(back).toHaveText('Pay and bills');
+		const link = await box(back);
+		const title = await box(page.getByRole('heading', { level: 1 }));
+		expect(link.y + link.height).toBeLessThanOrEqual(title.y);
+		expect(Math.abs(link.x - title.x)).toBeLessThanOrEqual(1);
+		expect(link.height).toBeGreaterThanOrEqual(44);
+	});
+
+	test('goes back to the page the person came from, and says which', async ({ page }) => {
+		// A bill's page, then "This is a loan": the kinds of loan say they came from the bill.
+		await page.goto(`/schedule/${ITEM_ID.rent}`);
+		await page.waitForLoadState('networkidle');
+		await page.getByRole('button', { name: 'This is a loan' }).click();
+		await expect(page.getByTestId('kinds')).toBeVisible();
+		const back = page.getByRole('link', { name: 'Back to Rent' });
+		await expect(back).toHaveText('Rent');
+		await back.click();
+		await expect(page).toHaveURL(new RegExp(`/schedule/${ITEM_ID.rent}$`));
+		await expect(page.getByRole('heading', { name: 'Rent', level: 1 })).toBeVisible();
+	});
+
+	test('Settings has one, back to where it was opened from', async ({ page }) => {
+		await page.goto('/');
+		await page.waitForLoadState('networkidle');
+		await page.locator('a[href="/settings"]:visible').first().click();
+		await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+		await page.getByRole('link', { name: 'Back to Home' }).click();
+		await expect(page).toHaveURL(/\/$/);
+		await expect(page.getByTestId('safe-to-spend')).toBeVisible();
+	});
+});
+
 test.describe('the bills list', () => {
 	test('each row is one link, at least 56px tall, with a chevron', async ({ page }) => {
 		await page.goto('/schedule');
@@ -91,6 +130,8 @@ test.describe('a field and its button', () => {
 		await page
 			.locator('details#update-balance')
 			.evaluate((d: HTMLDetailsElement) => (d.open = true));
+		// Opened, the full date picker takes the plain date box's place: measure once it has.
+		await expect(page.locator('#update-balance .datefield.formatted')).toBeVisible();
 		const input = await box(page.locator('#balance-amount'));
 		const date = await box(page.locator('#balance-asOf'));
 		const save = await box(page.getByRole('button', { name: 'Save balance' }));
@@ -128,28 +169,52 @@ test.describe('a field and its button', () => {
 		}
 	});
 
-	test('a paycheck bill and its Paid button share a line, or stack without overlap', async ({
+	test('TSK-e6eba6 a paycheck bill: its check on the left, its button beside it or under it', async ({
 		page
 	}) => {
 		await page.goto('/plan');
 		const row = page.getByTestId('covers').first().getByRole('listitem').first();
+		const check = await box(row.locator('.check'));
 		const money = await box(row.locator('.money'));
 		const name = await box(row.locator('.main'));
-		const button = await box(row.getByRole('button'));
-		const howMuch = row.getByLabel('How much');
-		if ((await howMuch.count()) > 0) {
-			// TSK-e6eba6: "Paid early" asks how much, so the field and its button take a line of their
-			// own below the bill at every size, side by side, their bottoms level.
-			const field = await box(howMuch);
-			for (const b of [field, button]) {
-				expect(b.y).toBeGreaterThanOrEqual(money.y + money.height - 1);
-				expect(b.y).toBeGreaterThanOrEqual(name.y + name.height - 1);
-			}
-			expect(Math.abs(button.y + button.height - (field.y + field.height))).toBeLessThanOrEqual(2);
-			expect(button.x).toBeGreaterThanOrEqual(field.x + field.width);
-		} else if (isPhone(page)) {
+		const button = await box(row.getByRole('button').first());
+		// Nothing of the old inline form: the box asks how much.
+		await expect(row.getByRole('textbox')).toHaveCount(0);
+		expect(check.x + check.width).toBeLessThanOrEqual(name.x + 1);
+		if (isPhone(page)) {
 			expect(button.y).toBeGreaterThanOrEqual(money.y + money.height - 1);
 			expect(button.y).toBeGreaterThanOrEqual(name.y + name.height - 1);
+			expect(button.x).toBeGreaterThanOrEqual(name.x - 1);
+		} else {
+			const centre = (b: { y: number; height: number }) => b.y + b.height / 2;
+			expect(Math.abs(centre(button) - centre(money))).toBeLessThanOrEqual(2);
+			expect(button.x).toBeGreaterThanOrEqual(money.x + money.width);
+		}
+	});
+});
+
+test.describe('TSK-e6eba6 the home screen\'s "Paid early"', () => {
+	test('sits beside its bill from 48rem and under it on a phone, the check on the left', async ({
+		page
+	}) => {
+		await page.goto('/');
+		const row = page
+			.getByTestId('reserved')
+			.getByRole('listitem')
+			.filter({ has: page.getByRole('button', { name: /^Paid early: / }) })
+			.first();
+		test.skip((await row.count()) === 0, 'no bill falls before the next payday on this date');
+		const check = await box(row.locator('.check'));
+		const name = await box(row.locator('.main'));
+		const money = await box(row.locator('.money'));
+		const button = await box(row.getByRole('button', { name: /^Paid early: / }));
+		// Nothing of the old form is on the row: the box asks how much.
+		await expect(row.getByRole('textbox')).toHaveCount(0);
+		expect(check.x + check.width).toBeLessThanOrEqual(name.x + 1);
+		if (isPhone(page)) {
+			expect(button.y).toBeGreaterThanOrEqual(money.y + money.height - 1);
+			expect(button.y).toBeGreaterThanOrEqual(name.y + name.height - 1);
+			expect(button.x).toBeGreaterThanOrEqual(name.x - 1);
 		} else {
 			const centre = (b: { y: number; height: number }) => b.y + b.height / 2;
 			expect(Math.abs(centre(button) - centre(money))).toBeLessThanOrEqual(2);

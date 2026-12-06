@@ -7,6 +7,8 @@
  * A form that asks how much carries `amount` and `shownLeft` (what the page showed as left). The
  * whole of what is left is a whole mark (`setPaidMark`, which now means "the rest is paid"); less is
  * a part (`addPaidPart`). A form without `amount` is the older whole-payment form and marks the whole.
+ * The home screen's choices send all of what is left or half of it as `amount`, or `other` with the
+ * amount typed beside it in `otherAmount`.
  */
 import type { CalDate } from '#lib/domain/dates.ts';
 import { ledger, leftOn } from '#lib/domain/carry.ts';
@@ -97,6 +99,9 @@ export async function payEarly(
 	now: Date,
 	options: { window: boolean }
 ): Promise<HomeMarkResult> {
+	// "Another amount": the amount is the one typed beside it, and an empty one is refused, never
+	// read as the whole.
+	if (form.amount === 'other') form = { ...form, amount: form.otherAmount ?? '' };
 	const raw = String(form.itemId ?? '');
 	const item = /^\d{1,9}$/.test(raw) ? await getItem(db, ownerId, Number(raw)) : null;
 	if (!item) return { ok: false, status: 404 };
@@ -173,7 +178,7 @@ export function markPaidEarlyFromHome(
 }
 
 export const PART_UNDER_MARK =
-	'This one is marked paid early as a whole. Tap Undo paid early first, then take the part off.';
+	'This one is marked paid early as a whole. Tap Undo first, then take the part off.';
 
 export type TakeOffResult = { ok: true } | { ok: false; problem: string };
 

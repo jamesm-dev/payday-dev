@@ -193,31 +193,56 @@ const homeRow = (page: Page, name: string): Locator =>
 
 const LEFT = `${money(parseMinor(PART))} left of ${money(parseMinor(RENT))}`;
 
+/** The Paid early box for one payment on the plan: the same box as on Home. */
+async function openBox(page: Page, name: string) {
+	await planRow(page, name)
+		.getByRole('button', { name: new RegExp(`^Paid early: ${name}, `) })
+		.click();
+	const box = page.getByRole('dialog', { name: `Paid early: ${name}` });
+	await expect(box).toBeVisible();
+	return box;
+}
+
 /** Half 1 on one payment: part paid early, refused when too much, taken off. `number` is what the home screen holds. */
 async function paidEarlyInPart(page: Page, name: string, number: number) {
 	await page.goto('/plan');
 	await expect(planRow(page, name)).toHaveCount(1);
-	await expect(planRow(page, name).getByLabel('How much')).toHaveValue('15000.00');
 	await expect(planRow(page, name).getByTestId('line-note')).toHaveCount(0);
 
-	// More than the whole is refused in words, and the field keeps what was typed.
-	await planRow(page, name).getByLabel('How much').fill('16,000.00');
-	await planRow(page, name)
-		.getByRole('button', { name: new RegExp(`^Paid early: ${name}, `) })
-		.click();
-	await expect(planRow(page, name).getByRole('alert')).toContainText(
+	// The box offers the whole 15,000.00, ticked, or half, 7,500.00, or another amount.
+	let box = await openBox(page, name);
+	await expect(box.getByRole('radio', { name: /^Full/ })).toBeChecked();
+	await expect(
+		box.locator('label', { has: page.getByRole('radio', { name: /^Full/ }) })
+	).toContainText(money(parseMinor(RENT)));
+	await expect(
+		box.locator('label', { has: page.getByRole('radio', { name: /^Half/ }) })
+	).toContainText(money(parseMinor(PART)));
+
+	// More than the whole is refused in words, and the box keeps what was typed.
+	await box.getByRole('radio', { name: 'Another amount' }).check();
+	await box.getByLabel('Amount you paid').fill('16,000.00');
+	await box.getByRole('button', { name: 'Pay' }).click();
+	box = page.getByRole('dialog', { name: `Paid early: ${name}` });
+	await expect(box.getByRole('alert')).toContainText(
 		`That is more than is left (${money(parseMinor(RENT))}).`
 	);
-	await expect(planRow(page, name).getByLabel('How much')).toHaveValue('16,000.00');
+	await expect(box.getByRole('radio', { name: 'Another amount' })).toBeChecked();
+	await expect(box.getByLabel('Amount you paid')).toHaveValue('16,000.00');
 
 	// 7,500.00 of 15,000.00: a part, listed with Take off, and the payment says what is left.
-	await planRow(page, name).getByLabel('How much').fill(PART);
-	await planRow(page, name)
-		.getByRole('button', { name: new RegExp(`^Paid early: ${name}, `) })
-		.click();
+	await box.getByLabel('Amount you paid').fill(PART);
+	await box.getByRole('button', { name: 'Pay' }).click();
 	await expect(planRow(page, name).getByTestId('line-note')).toHaveText(LEFT);
-	await expect(planRow(page, name).getByLabel('How much')).toHaveValue('7500.00');
 	await expect(planRow(page, name)).toContainText(`Paid ${money(parseMinor(PART))} early on`);
+	await expect(planRow(page, name).locator('.check')).toHaveClass(/\bpart\b/);
+	// Opened again, the whole is what is left now.
+	box = await openBox(page, name);
+	await expect(
+		box.locator('label', { has: page.getByRole('radio', { name: /^Full/ }) })
+	).toContainText(money(parseMinor(PART)));
+	await box.getByRole('link', { name: 'Close' }).click();
+	await expect(page.getByRole('dialog', { name: `Paid early: ${name}` })).toBeHidden();
 
 	// The same on the home screen, before the next payday; the number is the same.
 	await page.goto('/');
@@ -231,8 +256,8 @@ async function paidEarlyInPart(page: Page, name: string, number: number) {
 		.getByRole('button', { name: new RegExp(`^Take off .*: ${name}, `) })
 		.click();
 	await expect(planRow(page, name).getByTestId('line-note')).toHaveCount(0);
-	await expect(planRow(page, name).getByLabel('How much')).toHaveValue('15000.00');
 	await expect(planRow(page, name).getByRole('button', { name: /^Take off / })).toHaveCount(0);
+	await expect(planRow(page, name).locator('.check')).toHaveClass(/\bdue\b/);
 	await page.goto('/');
 	await expect(homeRow(page, name).getByTestId('line-note')).toHaveCount(0);
 	await expect(page.getByTestId('safe-to-spend')).toHaveText(money(number));

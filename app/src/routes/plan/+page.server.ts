@@ -6,9 +6,8 @@ import { readForm, requireOwner } from '#lib/server/money/request.ts';
 import { payEarly, takeOffPart } from '#lib/server/money/homeMark.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// Plain text, links and one-button forms: no script needed, so none is sent.
-export const csr = false;
-
+// With a script, "Paid early" opens its box over the page, as on Home. Without one, every button
+// is a plain form and the box comes with the page (`?pay=`).
 export const load: PageServerLoad = async ({ locals }) => {
 	const ownerId = requireOwner(locals);
 	return { plan: await buildPlan(await getDb(), ownerId, new Date(), PLAN_LENGTH) };

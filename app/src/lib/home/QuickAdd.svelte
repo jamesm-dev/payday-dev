@@ -4,7 +4,7 @@
 	 * changed). On the home screen it posts to `?/expense`, with or without script; with script, and
 	 * on the offline page, `onsubmit` takes it first and may keep it on the phone (ADR-0029).
 	 */
-	import DateField from '#lib/ui/DateField.svelte';
+	import LazyDateField from '#lib/ui/LazyDateField.svelte';
 
 	let {
 		today,
@@ -25,7 +25,7 @@
 
 {#snippet dayField()}
 	<summary>Another day</summary>
-	<DateField
+	<LazyDateField
 		id="expense-date"
 		name="date"
 		label="The day you spent it"
