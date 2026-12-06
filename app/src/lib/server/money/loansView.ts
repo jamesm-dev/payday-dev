@@ -17,12 +17,22 @@ import {
 	type NamedProjection,
 	type Projection
 } from '#lib/domain/loans.ts';
+import { entryFor, ledger, leftOn } from '#lib/domain/carry.ts';
+import { minor } from '#lib/domain/money.ts';
 import { expand } from '#lib/domain/schedule.ts';
 import { dateText, moneyText, ruleText } from '#lib/format.ts';
 import type { Db } from '#lib/server/db/open.ts';
 import { TYPE_LABELS } from './loanForm.ts';
 import { listLoans, loanReadAt, listTotals, totalOwed } from './loans.ts';
-import { loadPlan, standingPaidMarks, type Plan } from './store.ts';
+import { listOutstanding } from './checkin.ts';
+import { leftWords } from './home.ts';
+import {
+	listCarryAnswers,
+	listPaidParts,
+	loadPlan,
+	standingPaidMarks,
+	type Plan
+} from './store.ts';
 
 /** "22.99%". */
 export const percentText = (bp: number): string =>
@@ -182,6 +192,22 @@ export async function presentLoans(
 
 	// A payment paid early (ADR-0020) lowers the balance from the day it was paid, so the date moves.
 	const marks = await standingPaidMarks(db, ownerId, items, settings.timeZone);
+	// Parts paid early (ADR-0034) lower the balance from their own day, like a whole mark.
+	const parts = await listPaidParts(db, ownerId, items, settings.timeZone);
+	// What the plan walks: parts, and unpaid amounts carried by payday-update answers (ADR-0034).
+	const carryAnswers = await listCarryAnswers(db, ownerId, items);
+	const missed = new Set(
+		(await listOutstanding(db, ownerId, items)).map((o) => `${o.itemId}|${o.originalDate}`)
+	);
+	const walk = ledger({
+		items,
+		overrides,
+		today,
+		paidParts: parts,
+		paidMarks: marks,
+		carryAnswers,
+		missed
+	});
 	const readAts = await Promise.all(loans.map((l) => loanReadAt(db, ownerId, l)));
 	const projections: NamedProjection[] = [];
 	const lines: LoanLine[] = loans.map((l, index) => {
@@ -190,10 +216,28 @@ export async function presentLoans(
 			items,
 			overrides,
 			marks,
+			parts,
+			carryAnswers,
+			missed,
 			asOf: l.balanceAsOf,
 			readAt: readAts[index]
 		});
-		const paymentPlan = paymentPlanFor(l, items, overrides, l.balanceAsOf, early.keys);
+		// A payment with an unpaid amount carried in is only what is left of both (parts pay the carry
+		// first): its payment is its own amount less what is not left.
+		const owed = new Map(early.partsPaid);
+		for (const [key, e] of walk.entries) {
+			// A carry from a payment after the balance's date is not in it yet: that payment is still
+			// assumed paid by the projection, so adding the carry here would pay it twice.
+			if (
+				e.occurrence.itemId === l.scheduleItemId &&
+				e.carriedIn > 0 &&
+				e.settledBy === null &&
+				!(e.carriedFrom && e.carriedFrom > l.balanceAsOf)
+			) {
+				owed.set(key, minor(e.occurrence.amount - e.left));
+			}
+		}
+		const paymentPlan = paymentPlanFor(l, items, overrides, l.balanceAsOf, early.keys, owed);
 		const projection = projectLoan(l, paymentPlan, l.balanceAsOf, early.payments);
 		projections.push({ loanId: l.id, name: l.name, projection });
 
@@ -203,13 +247,31 @@ export async function presentLoans(
 			next = 'Nothing is owed on it';
 		} else if (item) {
 			const mine = overrides.filter((o) => o.itemId === item.id);
-			// A payment already paid early is not the next one to make.
+			// A payment paid early, or one nothing is left to pay on, is not the next one.
 			const first = expand([item], mine, today, addDays(today, 800)).find(
-				(o) => !early.keys.has(`${o.itemId}|${o.originalDate}`)
+				(o) => !early.keys.has(`${o.itemId}|${o.originalDate}`) && leftOn(walk, o) > 0
 			);
-			next = first
-				? `Next payment ${money(first.amount)} on ${dateText(first.date)}`
-				: 'No more payments coming';
+			const entry = first ? entryFor(walk, first.itemId, first.originalDate) : undefined;
+			const words = entry
+				? leftWords(
+						{
+							left: entry.left,
+							full: first!.amount,
+							paidSoFar: entry.partsTotal,
+							carriedIn: entry.carriedIn,
+							carriedFrom: entry.carriedFrom ?? undefined,
+							carryLeft: entry.carryLeft
+						},
+						money,
+						today
+					)
+				: undefined;
+			// One shape for every case: what is due, when, and in brackets how it is made up.
+			next = !first
+				? 'No more payments coming'
+				: entry && words
+					? `Next payment ${money(entry.left)} on ${dateText(first.date)} (${words})`
+					: `Next payment ${money(first.amount)} on ${dateText(first.date)}`;
 		} else if (l.type === 'credit-card' && (l.minPctBp !== null || l.minFloor !== null)) {
 			next = `Minimum payment about ${money(cardMinimum(l.balance, l.minPctBp, l.minFloor))}, no date set`;
 		} else {

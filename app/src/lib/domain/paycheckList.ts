@@ -24,6 +24,11 @@ export type ListEntry = {
 	group?: string;
 	optional?: boolean;
 	paid?: boolean;
+	/**
+	 * What the line sorts by on its day instead of its name: the two lines of a part-paid payment keep
+	 * the paid one first (ADR-0034), not whichever spelling comes first in the alphabet.
+	 */
+	sortAs?: string;
 };
 
 /** At most one mark per line: paid outranks optional, since a paid bill is no longer optional. */
@@ -57,7 +62,7 @@ export const groupKey = (group: string | undefined): string =>
 	(group ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 const byDateThenName = (a: ListEntry, b: ListEntry) =>
-	compareDates(a.date, b.date) || a.name.localeCompare(b.name);
+	compareDates(a.date, b.date) || (a.sortAs ?? a.name).localeCompare(b.sortAs ?? b.name);
 
 /**
  * Lays out one paycheck. Entries sharing a group form one block and the ungrouped form another; the
