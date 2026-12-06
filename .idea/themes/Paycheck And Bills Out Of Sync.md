@@ -1,7 +1,7 @@
 ---
 title: Paycheck And Bills Out Of Sync
 created: 2026-10-31
-updated: 2026-11-15
+updated: 2026-12-06
 tags: [moc, theme]
 status: active
 ---
@@ -25,11 +25,14 @@ is timing, not totals.
 | [[Handwritten Paycheck List]] | now | 4 / 3 / 4 | committed |
 | [[Pay A Bill Early]] | now | 4 / 3 / 3 | committed |
 | [[Pay Rhythm Setting]] | now | 4 / 4 / 3 | committed |
+| [[Pay Part Of A Bill]] | now | 4 / 3 / 3 | committed |
 
 [[Recurring Money Schedule]] is the foundation: the others are views of the same schedule.
 [[Handwritten Paycheck List]] is the owner's own view of it, added on 2026-11-01.
 [[Pay A Bill Early]] and [[Pay Rhythm Setting]] were added on 2026-11-15: the second loosens the
 thesis below, since pay may also come twice a month or once a month.
+[[Pay Part Of A Bill]] was added on 2026-12-06: a bill paid in part, and what is not paid carried
+to its next payment.
 
 ## Committed epics
 
@@ -52,6 +55,7 @@ thesis below, since pay may also come twice a month or once a month.
 | [[Paydays From Any Pay Rhythm]] | 7 |
 | [[Choose How Often You Are Paid]] | 7 |
 | [[Early Payments Count Once]] | 7 |
+| [[Part Payments Carry Forward]] | 14 |
 
 ## Open questions
 

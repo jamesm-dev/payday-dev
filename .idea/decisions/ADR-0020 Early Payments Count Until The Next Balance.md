@@ -1,7 +1,7 @@
 ---
 title: ADR-0020 Early Payments Count Until The Next Balance
 created: 2026-11-15
-updated: 2026-11-15
+updated: 2026-12-06
 tags: [adr, decision]
 status: accepted
 decision: Early-paid bills leave the number at once
@@ -10,6 +10,10 @@ superseded_by:
 ---
 
 # ADR-0020 Early Payments Count Until The Next Balance
+
+> [!note] Amended by [[ADR-0034 Part Payments And Unpaid Amounts Carry Forward]]
+> From Phase 14 an early payment may be part of the occurrence, and what a payday update says was
+> not paid carries to the item's next payment.
 
 ## Context
 

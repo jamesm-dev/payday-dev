@@ -20,15 +20,18 @@ status: active
 > product page, Phase 10, went live first; Phase 9 and Phase 12 (Google sign-in built switched off,
 > ready for the owner to turn on, ADR-0028) went live on 2026-11-16. Phase 11, offline use, is
 > verified on its branch (ADR-0029). Phase 13, added 2026-12-06, makes sign-in one door that starts
-> with the email (ADR-0030). 19 ideas across 5 themes, 13 committed into 33 epics (3 cut),
-> 30 decisions.
+> with the email (ADR-0030); it is built on `email-first-signin`. Phases 14 to 17, shaped the same
+> day, add part payments, tags and savings goals, an Analytics page, and tips and a chat from each
+> person's own AI key (ADR-0031 to ADR-0035). 26 ideas across 6 themes, 20 committed into 44 epics
+> (5 cut), 35 decisions.
 
 ## Themes
 
-- [[Paycheck And Bills Out Of Sync]] — pay and bills arrive on different rhythms; the problem is timing. *(7 ideas, 6 committed)*
+- [[Paycheck And Bills Out Of Sync]] — pay and bills arrive on different rhythms; the problem is timing. *(8 ideas, 7 committed)*
 - [[Getting Out Of Debt]] — many loans make the total and the end date invisible. *(2 ideas, 1 committed)*
 - [[Tracking Without Willpower]] — tracking never started; capture must not need daily discipline. *(5 ideas, 2 committed)*
 - [[Many People And Any Device]] — many people, any device, even offline; Payday was built for one person online. *(4 ideas, 4 committed)*
+- [[Seeing And Steering The Money]] — the number keeps bills paid, but nothing shows where money goes or steers it toward goals. *(6 ideas, 6 committed)*
 - [[Build Or Adopt]] — whether to build at all; dormant, the answer was build. *(1 idea, 0 committed)*
 
 ## Committed
@@ -48,6 +51,13 @@ status: active
 | [[Many People On One Site]] | [[Every Budget Has Its Owner]], [[Sign Up With Email And Password]], [[Your Account And Your Data]], [[Product Landing Page]], [[Continue With Google]] | 9, 10, 12 |
 | [[Offline Use With Sync]] | [[Offline Number And Expenses]] | 11 |
 | [[Email First Sign-In]] | [[Start With The Email]] | 13 |
+| [[Pay Part Of A Bill]] | [[Part Payments Carry Forward]] | 14 |
+| [[Spending Tags]] | [[Tag Bills And Expenses]] | 15 |
+| [[Savings Goals]] | [[Savings Goals And Deposits]] | 15 |
+| [[Where The Money Goes]] | [[Analytics And Where The Money Goes]] | 16 |
+| [[Loan Progress At A Glance]] | [[Loan Progress Charts]] | 16 |
+| [[Money Insights]] | [[Insights From Your Own Numbers]], [[AI Providers Spike]], [[Your Own AI Key]] | 14, 17 |
+| [[AI Chat About The Budget]] | [[AI Providers Spike]], [[Your Own AI Key]], [[Ask Payday Chat]]; cut the same day: [[Gemini Free Allowance Spike]], [[Chat Privacy And Limits]] | 14, 17 |
 
 ## Where the build stands
 
@@ -66,13 +76,18 @@ status: active
 | 10 | verified | Live since deploy 6afa007f, Lighthouse SEO 100 live; its sign-up button live with Phase 9 since deploy 6afa417b |
 | 11 | verified | Built and verified 2026-11-16 on `phase-11-offline` (ADR-0029); left: a real iPhone with no signal |
 | 12 | verified | Live switched off since deploy 6afa417b; left: the owner turns it on and signs in |
-| 13 | planned | Added 2026-12-06; built with `/work-on` on `email-first-signin` |
+| 13 | planned | Added 2026-12-06; built with `/work-on` on `email-first-signin`, every test passing; `/setup` ticks its criteria |
+| 14 | planned | Shaped 2026-12-06: part payments, and the AI providers spike |
+| 15 | planned | Shaped 2026-12-06: tags and savings goals |
+| 16 | planned | Shaped 2026-12-06: the Analytics page and the loans' progress |
+| 17 | planned | Shaped 2026-12-06: each person's own AI key, the tips and the chat |
 
 Epics in progress: [[Walking Skeleton Deployed]], [[Installable App Shell]],
 [[Private Single User Access]], [[Guided First Run Setup]], [[Paycheck List Export]],
 [[Deploy On Netlify]]. Cut on 2026-11-02 by the move to Netlify:
 [[Backups And Restore Drill]], [[Payday Reminder]]; cut on 2026-11-16 for email sign-up:
-[[Sign In With Google]]. Done: [[Schedule Of Pay And Bills]],
+[[Sign In With Google]]; cut on 2026-12-06, the day they were written, for each person's own AI
+key: [[Gemini Free Allowance Spike]], [[Chat Privacy And Limits]]. Done: [[Schedule Of Pay And Bills]],
 [[Paycheck Periods And Safe To Spend]], [[Payday Check-In Flow]], [[Paycheck Plan View]],
 [[Loan Ledger]], [[Debt Free Date Projection]], [[Loan Balances At Check-In]],
 [[Paid Optional And Grouped Bills]], [[Daily Expense Log]], [[Expenses At Check-In]],
@@ -81,7 +96,10 @@ Epics in progress: [[Walking Skeleton Deployed]], [[Installable App Shell]],
 [[Early Payments Count Once]], [[Product Landing Page]], [[Every Budget Has Its Owner]],
 [[Sign Up With Email And Password]], [[Your Account And Your Data]],
 [[Offline Number And Expenses]]. Built and switched off, waiting for the owner: [[Continue With Google]].
-Planned: [[Start With The Email]].
+Planned: [[Start With The Email]], [[Part Payments Carry Forward]], [[AI Providers Spike]],
+[[Tag Bills And Expenses]], [[Savings Goals And Deposits]], [[Analytics And Where The Money Goes]],
+[[Loan Progress Charts]], [[Your Own AI Key]], [[Insights From Your Own Numbers]],
+[[Ask Payday Chat]].
 
 ## Promising, unshaped
 
@@ -135,6 +153,11 @@ In the order the roadmap would reach for them:
 - [[ADR-0028 Google Sign-In Built Switched Off]] — accepted; the owner's request, 2026-11-16; amends ADR-0026
 - [[ADR-0029 Offline Copy In Local Storage]] — accepted; ends the Phase 11 spike, builds ADR-0024
 - [[ADR-0030 Email First Sign-In Says Whether An Account Exists]] — accepted; the owner's choice, 2026-12-06; amends ADR-0026
+- [[ADR-0031 One Tag Per Bill And Expense]] — accepted; the owner's request, 2026-12-06; reverses the categories non-goal
+- [[ADR-0032 Goal Deposits Count Until The Next Balance]] — accepted; the owner's choice, 2026-12-06
+- [[ADR-0033 AI Chat On Gemini Free Allowance]] — superseded by ADR-0035 the same day
+- [[ADR-0034 Part Payments And Unpaid Amounts Carry Forward]] — accepted; the owner's request, 2026-12-06; amends ADR-0020
+- [[ADR-0035 AI Uses Each Person's Own Key]] — accepted; the owner's choice, 2026-12-06
 
 ## Sessions
 
@@ -142,6 +165,7 @@ In the order the roadmap would reach for them:
 - [[2026-11-01 Brainstorm - Paycheck List Export]]
 - [[2026-11-15 Brainstorm - Pay Rhythm And Early Bills]]
 - [[2026-12-06 Brainstorm - Email First Sign-In]]
+- [[2026-12-06 Brainstorm - Goals Analytics And AI Chat]]
 
 ## About this vault
 

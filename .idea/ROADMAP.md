@@ -16,7 +16,9 @@ status: active
 > Payday to other people: their own budgets with an email and a password, a product page that sells
 > it, and use without signal. On 2026-11-16 the product page went first, at the owner's choice, and
 > sign-up changed from Google to email (no domain to buy). Phase 13, added 2026-12-06, makes
-> sign-in one door that starts with the email. The riskiest assumption — that the owner keeps a payday habit, having never budgeted
+> sign-in one door that starts with the email. Phases 14 to 17, shaped the same day, pay a bill in
+part, then tags and savings goals, an Analytics page, and tips and a chat from each person's own AI.
+The riskiest assumption — that the owner keeps a payday habit, having never budgeted
 > before — is tested from the first real payday after Phase 2. It can be tested sooner and for free: do the next two paydays as a check-in by hand, in a
 > notes app, while Phases 0 and 1 are built.
 
@@ -36,6 +38,10 @@ status: active
 | 11 | Works without signal | With no signal: the last number and plan, and expenses logged and sent later | verified |
 | 12 | Ready for Google | "Continue with Google" fully built and switched off; the owner turns it on with two Netlify variables | verified |
 | 13 | Start with the email | One sign-in door: the email first, then a password or a new password; a device remembers its email | planned |
+| 14 | Pay part of a bill | A bill paid early in part shows what is left, and what was not paid shows with its next payment | planned |
+| 15 | Tags and goals | Bills and expenses carry a tag; money put into a goal comes off the number, never below zero | planned |
+| 16 | Where the money goes | An Analytics page shows where the money went each month and the loans falling, as simple pictures | planned |
+| 17 | Your own AI | With their own Gemini, OpenAI or Claude key, a person gets tips on the Analytics page and a chat about their budget | planned |
 
 Phase status: `planned` → `in-progress` → `verified` (`/setup`: every criterion it can check is
 met) → `done` (`/ship`: the release is live).
@@ -57,6 +63,11 @@ graph LR
   P9 --> P11[Phase 11 - Works without signal]
   P9 --> P12[Phase 12 - Ready for Google]
   P12 --> P13[Phase 13 - Start with the email]
+  P7 --> P14[Phase 14 - Pay part of a bill]
+  P14 --> P15[Phase 15 - Tags and goals]
+  P11 --> P15
+  P15 --> P16[Phase 16 - Where the money goes]
+  P16 --> P17[Phase 17 - Your own AI]
 ```
 
 Phase 3 needs the schedule from Phase 1, so loan payments count in the safe-to-spend number, and the
@@ -618,10 +629,146 @@ checks, and any change to the account limit.
 
 ---
 
+## Phase 14 — Pay part of a bill
+
+Shaped by `/shape` on 2026-12-06, at the owner's request: "when paying early make it so that user
+can pay partial like if the upcoming bill is 15000 and I paid early the 7500 so it should show 7500
+for the upcoming and if I did not pay it then the next upcoming should display 15000 + 7500 unpaid
+from before" ([[ADR-0034 Part Payments And Unpaid Amounts Carry Forward]], amending
+[[ADR-0020 Early Payments Count Until The Next Balance]]). First of the four phases because it
+changes the same engine goals change next, and because the AI spike, the riskiest assumption of
+the four, runs here.
+
+**Goal.** A bill can be paid early in part and shows what is left, and whatever is not paid shows
+with that bill's next payment and stays held back by the number.
+
+**Epics.** [[Part Payments Carry Forward]] — 6 tasks, 18 points · [[AI Providers Spike]] — 2 tasks,
+5 points. 23 points.
+
+**Exit criteria**
+- [ ] Paying 7,500 of a 15,000 bill early shows "7,500 left of 15,000" and lowers the number by 7,500 at once, on iPhone, Android and laptop, with and without JavaScript.
+- [ ] A payday update that answers the rest not paid shows the bill's next payment as "15,000 + 7,500 unpaid from before", and the number holds the 7,500 back once, never twice, in engine and browser tests.
+- [ ] With no part payments and no new answers, every existing engine test's number is unchanged, and no live number moves on the deploy.
+- [ ] The paycheck list and its three downloads show what is left and what carried, and add up.
+- [ ] A written decision says how Payday calls Gemini, OpenAI and Claude with a person's key, with a real call's answers checked.
+
+**Demo.** "I paid half my electric bill early: it says 7,500 left. I could not pay the rest, and my
+next electric bill shows 15,000 plus 7,500 from before."
+
+> [!warning] Risks
+> - The safe-to-spend engine is the heart of the app; a carried amount counted twice, or not at
+>   all, is the failure to watch.
+> - "Paid early" lives in several places; one left marking the whole amount.
+
+**Non-goals.** Late fees or interest on what was not paid (the loan's balance stays the truth), and
+an "I will not pay this" answer for a bill given up on.
+
+---
+
+## Phase 15 — Tags and goals
+
+Shaped on 2026-12-06 from [[Seeing And Steering The Money]], at the owner's request: tags "so I can
+group the items in to general expenses, health, business, travel", and goals where "when I add
+entry to that goal it subtracts the amount to my balance (cannot add if balance is negative)"
+([[ADR-0031 One Tag Per Bill And Expense]], [[ADR-0032 Goal Deposits Count Until The Next Balance]]).
+
+**Goal.** Every bill and expense can say what it was for, and a person can save toward goals, with
+each deposit taken off the number at once and never past it.
+
+**Epics.** [[Tag Bills And Expenses]] — 5 tasks, 13 points · [[Savings Goals And Deposits]] — 7
+tasks, 21 points. 34 points.
+
+**Exit criteria**
+- [ ] A bill and an expense are tagged from the starter list and from a tag the person made, with and without JavaScript, and an expense logged with no signal keeps its tag.
+- [ ] Logging an expense is still one screen, no slower than before.
+- [ ] Goals sits after Loans in the menu, and every menu label reads in full at 375 px wide.
+- [ ] Putting money into a goal lowers the number at once; a deposit bigger than the number is refused and saves nothing; the payday update counts deposits as moved to savings, not spent.
+- [ ] Tags, goals and their entries survive a backup and restore, and go when the account is deleted.
+- [ ] The home screen's JavaScript stays within 60 KB.
+
+**Demo.** "I tagged my bills in a minute. I made a goal for a ₱20,000 phone, put ₱2,000 in, and my
+number went down by ₱2,000; it says ₱18,000 to go."
+
+> [!warning] Risks
+> - Tagging turns into a chore, against [[Tracking Without Willpower]].
+> - The phone's tab bar grows from five tabs to seven.
+
+**Non-goals.** Several tags per item, limits or alerts per tag, goals shared between people, and
+goal money kept in the main account.
+
+---
+
+## Phase 16 — Where the money goes
+
+Shaped on 2026-12-06: "a section that shows where money mostly goes into (bills, loans and
+expenses)" and "a section about loans, track the progression of loan payments, and estimates when
+will I be free from my loans", on a page that is "pretty, simple but visual".
+
+**Goal.** An Analytics page, after Goals, shows where the money went each month and each loan
+falling toward the debt-free date, as simple pictures with the numbers in words.
+
+**Epics.** [[Analytics And Where The Money Goes]] — 5 tasks, 15 points · [[Loan Progress Charts]] —
+3 tasks, 7 points. 22 points.
+
+**Exit criteria**
+- [ ] For this month and the five before, the page shows bills, loan payments, expenses and savings, and spending by tag, biggest first, matching hand-calculated engine tests.
+- [ ] Each loan's progress and the total owed over time end at the same debt-free date the Loans page shows.
+- [ ] Every chart works without JavaScript, reads at 375 px wide in light and dark, and has its numbers in words; Lighthouse accessibility 100.
+- [ ] With five years of data the page's server time stays within 150 ms at p95, and the home screen's JavaScript does not grow.
+
+**Demo.** "This month a third went to bills, a quarter to loans, and food was the biggest tag. My
+card is 40% paid off, and the line ends in August 2028."
+
+> [!warning] Risks
+> - Charts that work on a laptop and not on a small phone.
+> - The figures are the schedule and the person's entries, not a bank statement; the page says so.
+
+**Non-goals.** A chart library, exports of the charts, comparisons with other people, and bank
+data.
+
+---
+
+## Phase 17 — Your own AI
+
+Shaped on 2026-12-06: tips "that also considers my goals and how to achieve my goals", and a chat
+"so user can brainstorm or talk to their own AI about their budgets"; then, the same day, "it should
+use the user's own AI (gemini, openai, or claude) using API key ... add a note to these pages instead
+or widgets that it needs their API key to work" ([[ADR-0035 AI Uses Each Person's Own Key]],
+superseding [[ADR-0033 AI Chat On Gemini Free Allowance]]).
+
+**Goal.** A person who adds their own Gemini, OpenAI or Claude key gets tips on the Analytics page
+and a chat about their budget from the model they chose; anyone else sees a note saying a key is
+needed.
+
+**Epics.** [[Your Own AI Key]] — 6 tasks, 17 points · [[Insights From Your Own Numbers]] — 8 tasks,
+21 points · [[Ask Payday Chat]] — 6 tasks, 19 points. 57 points.
+
+**Exit criteria**
+- [ ] In Settings › AI a key from each of the three companies is checked, a model picked, and the key never appears again except its last four characters: not in a page, a backup, a log or an error.
+- [ ] Without a key, the tips section and the chat show the note and the link to Settings › AI.
+- [ ] The tips are worded from figures that match hand-calculated engine tests, and name the company and model.
+- [ ] The chat opens over every signed-in page, works as `/chat` without JavaScript, and adds at most 1 KB to the home screen's JavaScript.
+- [ ] Nothing sent to an AI holds the person's email, sign-in details, key or anyone else's data, in tests.
+- [ ] At release: the owner sets `AI_KEY_SECRET`, adds their own key, and gets tips and an answer on the live site.
+
+**Demo.** "I pasted my Gemini key and picked a model. Analytics now says paying ₱500 more a paycheck
+on my card ends it five months sooner. I asked the chat if I can afford a trip in March; it walked
+through my numbers."
+
+> [!warning] Risks
+> - Getting an API key is a technical step for the people Payday is for.
+> - Payday holds keys that can spend people's money; one leak would be serious.
+> - Netlify's function time limit against a slow model.
+
+**Non-goals.** A shared key for people without one, a model on another service or the person's own
+server, an AI that changes anything, and storing any conversation.
+
+---
+
 ## After v1 — not committed
 
 Candidates for the next `/shape` or `/epic`, in the order the plan would reach for them:
-[[Debt Payoff Planner]], [[Bank Statement Import]], [[Cash Flow Runway]],
+[[Debt Payoff Planner]] (its extra-payment figure arrives in Phase 17), [[Bank Statement Import]], [[Cash Flow Runway]],
 [[AI Capture From Screenshots]], [[Live Bank Sync]].
 
 [[Many People On One Site]] and [[Offline Use With Sync]] were shaped on 2026-11-15 into Phases 9

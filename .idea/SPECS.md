@@ -38,6 +38,12 @@ Two jobs, from [[Paycheck And Bills Out Of Sync]] and [[Getting Out Of Debt]]:
 1. *"Tell me what I can spend until payday without missing a bill or a loan payment."*
 2. *"Show me what I owe, what it costs me, and when I will be free of it."*
 
+**Amended 2026-12-06**, at the owner's request, a third from [[Seeing And Steering The Money]]:
+
+3. *"Show me where my money goes, help me save toward what I want, and let me talk it through."*
+   Tags and savings goals from Phase 15, an Analytics page from Phase 16, and tips and a chat from
+   the person's own AI from Phase 17.
+
 And one constraint that shapes both, from [[Tracking Without Willpower]]: nothing may depend on a
 daily habit. The app is used in two moments — a glance at a number on the phone, and a five-minute
 check-in every payday — plus a one-time setup.
@@ -85,7 +91,9 @@ Two guardrails over the same period, because the habit is only worth having if i
 | Out of v1 | Why |
 |---|---|
 | Other users, sign-up, sharing a budget | A personal tool for one owner. Multi-user is a different product. **Reopened 2026-11-15** as an idea, at the owner's request: [[Many People On One Site]] and [[Offline Use With Sync]], both for `/shape`. **Superseded the same day for sign-up:** anyone may sign up from Phase 9, up to 100 accounts ([[ADR-0022 Open Sign-Up With A Limit]]). Sharing one budget between people stays out. |
-| ~~Logging individual expenses~~, categories | v1 infers spending from the balance at each check-in. Per-expense detail returns with [[Bank Statement Import]], after v1. **Superseded 2026-11-02** for expenses, at the owner's request: they are logged from Phase 5, [[ADR-0012 Logged Expenses Count Until The Next Balance]]. Categories stay out. |
+| ~~Logging individual expenses~~, ~~categories~~ | v1 infers spending from the balance at each check-in. Per-expense detail returns with [[Bank Statement Import]], after v1. **Superseded 2026-11-02** for expenses, at the owner's request: they are logged from Phase 5, [[ADR-0012 Logged Expenses Count Until The Next Balance]]. **Superseded 2026-12-06** for categories: one optional tag per bill and expense from Phase 15, [[ADR-0031 One Tag Per Bill And Expense]]. |
+| Spending limits or alerts per tag, goals shared between people | The owner asked to see where money goes and to save toward goals, not for envelopes or shared saving (2026-12-06). |
+| An AI that changes anything | The chat reads the person's data and talks; it has no tools and writes nothing ([[ADR-0035 AI Uses Each Person's Own Key]]). |
 | ~~[[Five Second Quick Add]]~~ | Tracking never started, rather than being too slow to keep up, so speed of entry is not the bottleneck. **Superseded 2026-11-02:** committed as Phase 5, [[Daily Expense Log]]. |
 | [[Bank Statement Import]] | The strongest v2 candidate, but formats per bank are unchecked and v1 does not need categories. |
 | [[Debt Payoff Planner]] | Comparing strategies needs the ledger and a few months of real balances first. Next after v1. |
@@ -104,7 +112,7 @@ Two guardrails over the same period, because the habit is only worth having if i
 | Database | **From Phase 6:** Supabase Postgres, reached by the server only; PGlite in development and tests ([[ADR-0014 Supabase Postgres As The Database]]). Until then: SQLite, one file on the host's persistent volume | One user and a few thousand rows a year; no network hop for the most frequent read; trivial local development. Costs a single machine and backups that are this project's job. See [[ADR-0004 SQLite With Continuous Backup]]. | Managed Postgres — a second service and a network hop for no demand; some free tiers pause idle databases. |
 | Data access / migrations | **From Phase 6:** Drizzle with the `postgres` driver, migrations run by the deploy ([[ADR-0015 Migrations Run At Deploy]]). Until then: Drizzle ORM with the better-sqlite3 driver; drizzle-kit migrations checked in as SQL | Typed queries close to SQL; migrations are reviewable files. Costs two dependencies and a native module in the Docker build. | Prisma — heavier generated client and runtime. Raw SQL — no typed schema, hand-rolled migrations. |
 | Auth | **From Phase 9:** new people sign up with an email and a password (the email not checked, no email sent), each with their own budget and recovery codes; the first owner adds an email and keeps the password ([[ADR-0026 Email And Password Sign-Up For Now]], superseding ADR-0023's Google sign-in). **From Phase 12:** Continue with Google, built switched off until two Netlify variables are set ([[ADR-0028 Google Sign-In Built Switched Off]]). Until then: a password (scrypt, from `node:crypto`), with passkeys optional per device as "this device's PIN, fingerprint or face" (SimpleWebAuthn); server sessions in SQLite; one owner, registration closed after the first; one-time recovery codes | The owner chose a password, and found "passkey" confusing. A password works on any device; a device can opt into its own PIN or Face ID for a fast phone glance. Costs: phishing resistance is now optional, so it relies on a strong password, rate limits and a global failure brake. See [[ADR-0010 Password Sign-In With Optional Passkeys]], which supersedes [[ADR-0006 Passkeys For A Single Owner]]. | Passkeys only — phishing-resistant, but confusing to the owner. Password plus TOTP — slow on a phone. Email magic link — needs an email provider. Hosted auth — another vendor holding the door, for one user. |
-| Styling / UI | Svelte scoped CSS with design tokens as CSS custom properties in one file; no component library. **From Phase 10:** anime.js animates the signed-out product page only, loaded only there ([[ADR-0025 Anime.js For The Landing Page]]) | A handful of screens; every dependency is a permanent cost and a payload. Costs building and testing form controls and accessibility by hand. | Tailwind — extra build tooling and markup noise. A component library — payload the home screen budget cannot afford. |
+| Styling / UI | Svelte scoped CSS with design tokens as CSS custom properties in one file; no component library. **From Phase 10:** anime.js animates the signed-out product page only, loaded only there ([[ADR-0025 Anime.js For The Landing Page]]). **From Phase 15:** charts (rings, bars, lines) are SVG written on the server by Payday's own small components, colours from the tokens, each with its numbers in words; no chart library | A handful of screens; every dependency is a permanent cost and a payload. Costs building and testing form controls and accessibility by hand. | Tailwind — extra build tooling and markup noise. A component library — payload the home screen budget cannot afford. |
 | Offline and install | A web app manifest plus SvelteKit's built-in service worker. **From Phase 11:** a copy of the last number and plan, and a queue of expenses logged offline, kept on the phone and cleared on sign-out ([[ADR-0024 Offline Copy And Queued Expenses]]) | Installs to the home screen on both phones and opens the shell with no signal. Costs a hand-written caching strategy. See [[ADR-0002 Installable Web App Over Native]]. | vite-plugin-pwa with Workbox — more configuration and dependencies than one cached shell needs. |
 | Reminders | **From Phase 6:** the calendar file only ([[ADR-0016 Reminders By Calendar File Only]]). Until then: Web Push with VAPID keys through the `web-push` library; a downloadable calendar file as fallback | The payday reminder is what carries the habit. Costs key management, subscriptions that expire, and on iPhone it only works once installed. | Email — needs a provider and is easy to ignore. Calendar file only — no server needed, but no link straight into the check-in. |
 | Testing | Vitest for the domain engine and server code; Playwright for flows at phone and laptop sizes | Money and date maths need dense unit tests; the check-in must be proven as a flow. Costs browser downloads in CI. | Jest — slower with ESM and Vite. Cypress — heavier, weaker multi-browser support. |
@@ -112,6 +120,7 @@ Two guardrails over the same period, because the habit is only worth having if i
 | CI | GitHub Actions: install, lint, typecheck, unit, e2e, build; deploy on main | The repository already lives on GitHub, and the deploy has to run somewhere other than a laptop. Costs metered minutes on a private repository. | The tateru `pre-push` hook alone — it already runs the checks locally, but it can be skipped and cannot deploy. |
 | Hosting / deploy | **From Phase 6:** Netlify's free plan, SvelteKit's Netlify adapter, deploys started on purpose ([[ADR-0013 Netlify As The Host]]). Until then: Fly.io: one small always-on machine with a volume for the SQLite file, a Docker image from adapter-node, deployed from CI | A persistent disk for SQLite, HTTPS and a custom domain handled, within a few dollars a month — pricing and volume support to verify at setup. Costs a Dockerfile, a single region, and brief downtime on deploy. See [[ADR-0005 Fly.io As The Host]]. | A VPS — cheapest, but OS patching, TLS and firewall are this project's job. Vercel or Netlify — no persistent disk, which would force a hosted database. |
 | Backups | **From Phase 6:** a full backup the owner downloads from Settings, and restores ([[Backup Download And Restore]]). Until then: Litestream replicating the SQLite file continuously to S3-compatible object storage | Losing the schedule, loans and check-in history would undo months of habit. Costs a second process in the container and a storage account. Maintenance status to verify at setup. | A scheduled `sqlite3 .backup` to storage — simpler, but loses up to a day; kept as the fallback. |
+| AI tips and chat | **From Phase 17:** each person's own Gemini, OpenAI or Claude API key and model, kept in their account encrypted (AES-256-GCM under `AI_KEY_SECRET`), called only from the server with `fetch`, no SDKs; built switched off until the owner sets the secret; without a key, a note; nothing stored ([[ADR-0035 AI Uses Each Person's Own Key]], superseding [[ADR-0033 AI Chat On Gemini Free Allowance]]). Each company's call is settled by the [[AI Providers Spike]] in Phase 14 | The owner wants the tips and a chat from the person's own AI, with any model their key reaches. Costs: Payday holds keys that can spend people's money, so they are encrypted, never shown back, kept out of backups and logs; getting a key is a step some people will not take | Payday's shared Gemini key on the free allowance (Google may use the data; one small allowance for all). Claude Haiku paid by the owner. A key per device, typed again on each. Calls from the browser, which Gemini may not allow and which open the CSP |
 | Secrets / env | `.env` locally, gitignored, keys documented empty in `.env.example`; Fly secrets in production; read through SvelteKit's `$env/static/private` and `$env/dynamic/private` modules | VAPID keys, storage credentials and the WebAuthn origin must never be committed. Costs keeping two places in step. | A secrets manager — overkill for one owner. |
 
 Pin versions where the choice is version-sensitive. `setup` consumes this table literally. No version
@@ -130,6 +139,9 @@ re-checks them.
 | JavaScript shipped for the home screen | ≤ 60 KB gzipped | The production build output | **54.9 KB**, 21 files, after Phase 7 ("Paid early" on the home screen) — met, 2026-11-15, by `app/tests/budget.e2e.ts` and `rhythm.e2e.ts` for all three rhythms; 54.1 KB after Phase 8, 53.1 KB before it (Phase 1: 39.1 KB, Phase 0: 33.5 KB). 5.1 KB of headroom is left: the next growth needs a look |
 | Server time to compute the home screen, p95 | ≤ 150 ms with five years of generated data | Production host, 100 requests | not yet measured on production; locally **15.4 ms** every 14 days, **14.7 ms** twice a month and **16.0 ms** monthly with five years of generated data (44 items, 600 overrides, 8 loans, 365 expenses) on Postgres (PGlite), by `performance.test.ts`, 2026-11-15 after Phase 7 (before it: 12.5 to 15.8 ms; 2026-10-31: 22.3 ms) |
 | Check-in step submitted to next step shown, p95 | ≤ 500 ms | Both phones on 4G, production | not yet measured |
+| Server time to compute the Analytics page, p95 (from Phase 16) | ≤ 150 ms with five years of generated data | Locally by `performance.test.ts`, then production | not yet built |
+| JavaScript the chat button adds to the home screen (from Phase 17) | ≤ 1 KB gzipped; the chat itself loads on the first tap | The production build output, by `budget.e2e.ts` | not yet built |
+| Chat question sent to the first words of the answer (from Phase 17) | ≤ 5 s | Both phones on 4G, production, with the owner's own key; the spike checks it is reachable | not yet built |
 
 ## Data model sketch
 
@@ -149,6 +161,11 @@ erDiagram
   CHECK_IN ||--o{ PAYMENT_CONFIRMATION : records
   CHECK_IN ||--o{ LOAN_BALANCE : snapshots
   LOAN ||--o{ LOAN_BALANCE : "has over time"
+  OWNER ||--o{ TAG : names
+  TAG |o--o{ SCHEDULE_ITEM : "labels"
+  TAG |o--o{ EXPENSE : "labels"
+  OWNER ||--o{ GOAL : "saves toward"
+  GOAL ||--o{ GOAL_ENTRY : "is paid into"
 ```
 
 - Every amount is an integer in minor units (`*_minor`), per [[ADR-0007 Money As Integer Minor Units]].
@@ -164,6 +181,16 @@ erDiagram
 - `LOAN` has a `type` — revolving, instalment, buy-now-pay-later, informal — and the fields that type
   needs.
 - Dates are calendar dates in the owner's timezone. v1 shows one `ACCOUNT`; the table allows more.
+- From Phase 14, a `PAID_PART` row is one part of a payment paid early, and
+  `PAYMENT_CONFIRMATION.paid_minor` and `carries` record a part paid at the payday update; what was
+  not paid carries to the item's next occurrence. `PAID_MARK` stays one whole mark per payment
+  ([[ADR-0034 Part Payments And Unpaid Amounts Carry Forward]]).
+- From Phase 15, a `TAG` belongs to one owner, unique by name ignoring case; `SCHEDULE_ITEM` and
+  `EXPENSE` have a nullable `tag_id` ([[ADR-0031 One Tag Per Bill And Expense]]). A `GOAL` has a
+  target and an optional date; a `GOAL_ENTRY` is a deposit or a withdrawal, above zero; deposits
+  count in the number like logged expenses ([[ADR-0032 Goal Deposits Count Until The Next Balance]]).
+- From Phase 17, an `AI_KEY` per owner holds the provider, the model, the encrypted key and its last
+  four characters; no question, answer or tip is stored.
 
 Enough to start migrations, not a final schema.
 
@@ -202,6 +229,11 @@ Enough to start migrations, not a final schema.
 | 29 | A backup from another account (Phase 9) | A backup says whose it is; one from another account restores only after the person ticks that it is theirs, so recovery into a new account stays possible | Decided during the build, 2026-11-16: Supabase's free plan keeps no backups, so a hard refusal would make recovery impossible | [[ADR-0027 A Backup From Another Account Needs A Tick]] |
 | 30 | Google sign-in (Phase 12) | Built completely and switched off until the owner sets two Netlify variables; no automatic linking by email | The owner's request, 2026-11-16: "make sure to prepare everything to when I enable user login via google" | [[ADR-0028 Google Sign-In Built Switched Off]] |
 | 31 | The sign-in page (Phase 13) | The email first, then a password or a new password; the email step says whether an account exists, limited per address; a device remembers its email | The owner's choice, 2026-12-06: "first show only the email input if user is not known", and "yes, with a limit" | [[ADR-0030 Email First Sign-In Says Whether An Account Exists]] |
+| 32 | Tags (Phase 15) | One optional tag per bill and expense, from a starter list the person can change; income and loan payments untagged | The owner's request, 2026-12-06: "group the items in to general expenses, health, business, travel" | [[ADR-0031 One Tag Per Bill And Expense]] |
+| 33 | Goal deposits (Phase 15) | Money moved out: off the number at once until the next balance, refused past the number | The owner's choice, 2026-12-06: a separate savings account; "cannot add if balance is negative" | [[ADR-0032 Goal Deposits Count Until The Next Balance]] |
+| 34 | ~~The AI chat (Phase 17)~~ | ~~Gemini's free allowance, called by Payday with the owner's key~~ — superseded the same day by decision 36 | The owner's first choice, 2026-12-06 | [[ADR-0033 AI Chat On Gemini Free Allowance]], superseded |
+| 36 | The AI tips and chat (Phase 17) | Each person's own Gemini, OpenAI or Claude key and model, encrypted in their account; without one, a note; no shared key | The owner's choice, 2026-12-06: "it should use the user's own AI ... using API key ... my suggestion is to add a note" | [[ADR-0035 AI Uses Each Person's Own Key]] |
+| 35 | Part payments (Phase 14) | "Paid early" may be a part; what a payday update says was not paid carries to the item's next payment | The owner's request, 2026-12-06: "the next upcoming should display 15000 + 7500 unpaid from before" | [[ADR-0034 Part Payments And Unpaid Amounts Carry Forward]], amending [[ADR-0020 Early Payments Count Until The Next Balance]] |
 
 ## Open questions
 
@@ -240,6 +272,11 @@ Enough to start migrations, not a final schema.
 | [[Safe To Spend Number]] (carried), [[Payday Check-In]] (the reminder) | [[Backup Download And Restore]], [[Postgres On Supabase]], [[Sign-In State In The Database]], [[Deploy On Netlify]] | Phase 6 |
 | [[Pay Rhythm Setting]], [[Pay A Bill Early]] | [[Paydays From Any Pay Rhythm]], [[Choose How Often You Are Paid]], [[Early Payments Count Once]] | Phase 7 |
 | [[Found In Search]] | [[Public Home Page]] | Phase 8 |
+| [[Pay Part Of A Bill]] | [[Part Payments Carry Forward]] | Phase 14 |
+| [[AI Chat About The Budget]], [[Money Insights]] (its words) | [[AI Providers Spike]] (Phase 14), [[Your Own AI Key]], [[Ask Payday Chat]] | Phases 14, 17 |
+| [[Spending Tags]], [[Savings Goals]] | [[Tag Bills And Expenses]], [[Savings Goals And Deposits]] | Phase 15 |
+| [[Where The Money Goes]], [[Loan Progress At A Glance]] | [[Analytics And Where The Money Goes]], [[Loan Progress Charts]] | Phase 16 |
+| [[Money Insights]] | [[Insights From Your Own Numbers]] | Phase 17 |
 
 ## Setup log
 
