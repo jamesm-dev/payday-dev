@@ -255,3 +255,47 @@ describe('TSK-068ff0 an answered payment moved into the window is asked less wha
 		expect(asked(9000)).toBeUndefined();
 	});
 });
+
+describe('TSK-068ff0 a balance for an earlier day re-opens updates already made', () => {
+	// The card's Nov 22 payment (15000) was answered "not paid" at the update of Nov 25; the update of
+	// Nov 27 paid 15000 on its own line. Then a balance for Nov 14 is entered and a new update runs to
+	// Nov 27, over both: the card's payment is settled, so it is not asked, and the 15000 that left on
+	// Nov 27 comes off what the account should hold.
+	const notPaidThenPaid = (on: string, amount = 15000): CarryAnswer => ({
+		...answer('card', '2026-11-22', 15000, 0, '2026-11-25T12:00:00Z'),
+		paidLater: minor(amount),
+		paidLaterOn: [{ on: d(on), amount: minor(amount) }]
+	});
+
+	it('paid on its own line inside the window: not asked, and subtracted once', () => {
+		const r = update({ today: '2026-11-27', carryAnswers: [notPaidThenPaid('2026-11-27')] });
+		expect(cardLine(r)).toBeUndefined();
+		expect(r.carries).toEqual([]);
+		expect(r.subtracted).toEqual([expect.objectContaining({ itemId: 'card', amount: 15000 })]);
+	});
+
+	it('6000 paid on its own line inside the window: 9000 still held and asked, 6000 subtracted', () => {
+		const r = update({
+			today: '2026-11-27',
+			carryAnswers: [notPaidThenPaid('2026-11-27', 6000)]
+		});
+		expect(cardLine(r)?.amount).toBe(9000);
+		expect(r.subtracted).toEqual([expect.objectContaining({ itemId: 'card', amount: 6000 })]);
+	});
+
+	it('paid on a day the balance already holds (on or before since): nothing subtracted', () => {
+		const r = update({
+			since: '2026-11-27',
+			today: '2026-11-30',
+			carryAnswers: [notPaidThenPaid('2026-11-27')]
+		});
+		expect(r.subtracted).toEqual([]);
+	});
+
+	it('without the days (an older caller): nothing subtracted, as before', () => {
+		const plain = { ...notPaidThenPaid('2026-11-27'), paidLaterOn: undefined };
+		const r = update({ today: '2026-11-27', carryAnswers: [plain] });
+		expect(cardLine(r)).toBeUndefined();
+		expect(r.subtracted).toEqual([]);
+	});
+});

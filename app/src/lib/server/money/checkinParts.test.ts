@@ -913,3 +913,41 @@ describe('TSK-068ff0 an unpaid line is settled in a row of its own, whatever the
 		expect(await answeredAt()).toBe('2026-12-20T12:00:00.000Z');
 	});
 });
+
+describe('TSK-068ff0 a balance for an earlier day re-opens updates already made', () => {
+	/**
+	 * Dec 1: Nov 25's rent (15,000) not paid. Dec 10: its unpaid line paid in full (a carry_payment of
+	 * 1,500,000 on Dec 10). Then a balance of 5,000,000 is entered for an earlier day, and the Dec 12
+	 * update runs from it; pay does not land. Hand calculation: the rent is settled, so nothing is
+	 * asked; the 15,000 left on Dec 10, inside the window: expected 5,000,000 - 1,500,000 = 3,500,000.
+	 */
+	async function reopened(asOf: string) {
+		const { db, rent } = await household();
+		await update(db, T1, 4250000, [[`${rent}|${NOV25}`, 'missed']]);
+		const held = carryLineKey({ itemId: String(rent), originalDate: NOV25 });
+		await answerHeld(db, DEC10, 4000000, held, 'paid');
+		await setBalance(db, 1, minor(5000000), d(asOf), new Date('2026-12-11T09:00:00Z'));
+		await toPayments(db, DEC12, 3500000);
+		return { db };
+	}
+
+	it('the later payment is known by the day of the update that paid it', async () => {
+		const { db } = await reopened('2026-11-30');
+		const answers = await listCarryAnswers(db, 1, await listItems(db, 1));
+		expect(answers.find((a) => a.originalDate === NOV25)?.paidLaterOn).toEqual([
+			{ on: '2026-12-10', amount: 1500000 }
+		]);
+	});
+
+	it('a balance for Nov 30 (after the rent was due): nothing asked, the 15,000 comes off', async () => {
+		const { db } = await reopened('2026-11-30');
+		expect((await paymentsView(db, DEC12)).lines).toEqual([]);
+		expect(await expectedOf(db)).toBe(3500000);
+	});
+
+	it('a balance for Nov 20 (before it was due): the rent is settled, not asked; the 15,000 comes off once', async () => {
+		const { db } = await reopened('2026-11-20');
+		expect((await paymentsView(db, DEC12)).lines).toEqual([]);
+		expect(await expectedOf(db)).toBe(3500000);
+	});
+});

@@ -88,6 +88,12 @@ export type CarryAnswer = {
 	 * answer carries on, and nothing else about it. Absent or 0 for an answer nothing was paid on.
 	 */
 	paidLater?: Minor;
+	/**
+	 * `paidLater` by the day of the payday update that paid it: the money had left the account by that
+	 * day. An update whose balance is older than that day takes it off what the account should hold,
+	 * as it does a part paid early. Absent: all of it left before any update now being made.
+	 */
+	paidLaterOn?: readonly { on: CalDate; amount: Minor }[];
 };
 
 /** Changes one occurrence, named by the date the rule gave it, without touching the rule. */

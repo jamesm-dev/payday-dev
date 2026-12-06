@@ -758,7 +758,9 @@ export async function listCarryPayments(db: Db, ownerId: number) {
 		.select({
 			itemId: carryPayment.itemId,
 			sourceDate: carryPayment.sourceDate,
-			amountMinor: carryPayment.amountMinor
+			amountMinor: carryPayment.amountMinor,
+			/** The day of the update that paid it: the money had left the account by then. */
+			on: checkIn.asOf
 		})
 		.from(carryPayment)
 		.innerJoin(checkIn, eq(checkIn.id, carryPayment.checkInId))
@@ -810,9 +812,14 @@ export async function listCarryAnswers(
 	}
 	// What later updates paid on an unpaid line, by the payment its carry came out of.
 	const paidLater = new Map<string, number>();
+	const paidLaterOn = new Map<string, { on: CalDate; amount: Minor }[]>();
 	for (const row of await listCarryPayments(db, ownerId)) {
 		const key = occurrenceKey(String(row.itemId), row.sourceDate);
 		paidLater.set(key, (paidLater.get(key) ?? 0) + row.amountMinor);
+		if (row.amountMinor === 0) continue;
+		const days = paidLaterOn.get(key) ?? [];
+		days.push({ on: parseCalDate(row.on), amount: minor(row.amountMinor) });
+		paidLaterOn.set(key, days);
 	}
 	const out: CarryAnswer[] = [];
 	for (const [key, { pc, at }] of latest) {
@@ -825,7 +832,9 @@ export async function listCarryAnswers(
 			asked: minor(pc.amountMinor),
 			paid: minor(paid),
 			answeredAt: firstUnpaid.get(key) ?? at,
-			...((paidLater.get(key) ?? 0) > 0 ? { paidLater: minor(paidLater.get(key)!) } : {})
+			...((paidLater.get(key) ?? 0) > 0
+				? { paidLater: minor(paidLater.get(key)!), paidLaterOn: paidLaterOn.get(key) ?? [] }
+				: {})
 		});
 	}
 	return out.sort(

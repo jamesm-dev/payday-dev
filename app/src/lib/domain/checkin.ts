@@ -255,12 +255,38 @@ export function paymentsSince(input: {
 		a.carriedFrom < b.carriedFrom ? -1 : a.carriedFrom > b.carriedFrom ? 1 : 0
 	);
 
+	// What a later update paid on an unpaid line had left the account by that update's day. When this
+	// update's balance is older than that day, the money left inside this window: it comes off what the
+	// account should hold, as a part paid early does. It already lowered what is asked above, so it is
+	// never asked for again (a balance entered for an earlier day re-opens updates already made).
+	const paidLaterHere: Occurrence[] = [];
+	for (const a of answers) {
+		const amount = (a.paidLaterOn ?? [])
+			.filter((p) => p.on > since && p.on <= today)
+			.reduce((n, p) => n + p.amount, 0);
+		if (amount === 0) continue;
+		const o = walk.entries.get(earlyKey(a.itemId, a.originalDate))?.occurrence;
+		const item = items.find((i) => i.id === a.itemId);
+		if (o) paidLaterHere.push({ ...o, amount: minor(amount) });
+		else if (item && item.kind !== 'income') {
+			paidLaterHere.push({
+				itemId: a.itemId,
+				kind: item.kind,
+				name: item.name,
+				date: a.originalDate,
+				amount: minor(amount),
+				originalDate: a.originalDate
+			});
+		}
+	}
+
 	return {
 		asked,
 		paidEarly,
 		subtracted: [
 			...paidEarly.filter((l) => l.subtract).map((l) => l.occurrence),
-			...parts.filter((l) => l.subtract).map((l) => l.occurrence)
+			...parts.filter((l) => l.subtract).map((l) => l.occurrence),
+			...paidLaterHere
 		],
 		parts,
 		carries

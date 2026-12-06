@@ -367,8 +367,14 @@ test.describe
 		await expect(page.getByTestId('card-counted')).toBeVisible();
 		await button(page, 'Next').click();
 
+		// The check-in tests answered the first of these "not paid", then paid it on a line of its own
+		// at their next update. This balance is older than both, so it re-opens them: that payment is
+		// settled and not asked again, and what it paid still comes off (TSK-068ff0, ADR-0034).
+		const asked = due().slice(1);
 		const rows = page.getByTestId('payment');
-		for (let i = 0; i < due().length; i++) {
+		await expect(rows).toHaveCount(asked.length);
+		for (const [i, o] of asked.entries()) {
+			await expect(rows.nth(i)).toContainText(o.name);
 			await rows.nth(i).getByRole('radio', { name: 'Yes, paid' }).check();
 		}
 		await button(page, 'Next').click();

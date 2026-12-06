@@ -1,7 +1,7 @@
 ---
 title: ADR-0034 Part Payments And Unpaid Amounts Carry Forward
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-07
 tags: [adr, decision]
 status: accepted
 decision: An early payment may be a part; what is still unpaid shows with the item's next payment
@@ -104,3 +104,12 @@ Three rules the first build of the payday update got wrong or left unsaid:
   answer pays the unpaid amount first. Answering that unpaid amount again later must not move its
   start, or parts already paid would be counted again against the payment's own amount, and the
   number would be too high.
+
+## Amended 2026-12-07 after the full browser run
+
+- **A balance for an earlier day re-opens updates already made.** The person can type a balance
+  "true on" an earlier day, so a new payday update can cover days an earlier one already answered.
+  A payment whose unpaid amount was since paid on its own line is settled: it is not asked again.
+  What was paid on that line left the account by the day of the update that paid it, so when the new
+  update's balance is older than that day, it comes off what the account should hold, as a part paid
+  early does. The first build dropped it, and "You spent" came out too high by that amount.
