@@ -314,6 +314,12 @@ test('TSK-e377f0 two phones each log an expense offline, and both end with each 
 		await expect(page.getByTestId('not-sent')).toHaveCount(0);
 		await backOnline(second, other, homeReady(other));
 		await expect(other.getByTestId('not-sent')).toHaveCount(0);
+		// "Not sent yet" is also absent before a phone's offline code has drawn its rows, so that alone
+		// can pass while an expense is still on its way; reloading then cuts the send short. An empty
+		// queue is the proof: it empties only once the site saved each expense and sent data holding it.
+		for (const phone of [page, other]) {
+			await expect.poll(async () => (await stored(phone)).queue, { timeout: 20_000 }).toEqual([]);
+		}
 
 		for (const phone of [page, other]) {
 			await phone.reload();
