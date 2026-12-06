@@ -1,5 +1,12 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { expect, test, type Browser, type Page, type TestInfo } from './support/test.ts';
+import {
+	expect,
+	test,
+	untilStarted,
+	type Browser,
+	type Page,
+	type TestInfo
+} from './support/test.ts';
 import { openPasswordStep, SIGNED_OUT } from './support/auth.ts';
 import { newAddress, newEmail, PARTS_PERSON, PEOPLE_PASSWORD } from './support/people.ts';
 
@@ -16,7 +23,8 @@ import { newAddress, newEmail, PARTS_PERSON, PEOPLE_PASSWORD } from './support/p
  * confirm-laptop, run after parts-laptop): every project shares one server, which allows 30 new
  * accounts an hour (SIGN_UP_PER_SITE), and the people-* tests need nearly all of them. Each test
  * takes the next of the ten codes and keeps the email current in PARTS_PERSON, so the tests run in
- * order, in one worker.
+ * order, in one worker. One account may change its email only 3 times an hour, so the email tests
+ * make exactly 3 changes between them.
  */
 test.use({ storageState: SIGNED_OUT });
 test.describe.configure({ mode: 'serial' });
@@ -143,9 +151,11 @@ test.describe('the "Confirm it is you" box opens on the page that needs it', () 
 		const page = person.page;
 		await page.goto('/settings/security');
 		await page.waitForLoadState('networkidle');
+		// A plain form post, as a page without a script sends it: asked for JSON (any type, `*/*`),
+		// SvelteKit answers 200 with the redirect inside instead.
 		const response = await page.request.post('/settings/security?/confirm', {
 			form: { password: PEOPLE_PASSWORD, next: '//evil.example/steal' },
-			headers: { origin: new URL(page.url()).origin },
+			headers: { origin: new URL(page.url()).origin, accept: 'text/html' },
 			maxRedirects: 0
 		});
 		expect(response.status()).toBe(303);
@@ -184,6 +194,9 @@ test.describe('the "Change your email" box opens from the pencil on the "How you
 		await emailBox(page).getByRole('button', { name: 'Change email' }).click();
 		await expect(emailBox(page).getByRole('alert')).toContainText('@');
 		await expect(emailBox(page).getByLabel('New email', { exact: true })).toHaveValue('nobody@');
+		// The refusal is a new page. Typed before its script starts, the email is put back to the
+		// refused one as it starts (WebKit), and the browser will not send that.
+		await untilStarted(page);
 
 		// Corrected, it saves, and the box is closed.
 		const fresh = newEmail();
@@ -197,6 +210,13 @@ test.describe('the "Change your email" box opens from the pencil on the "How you
 	});
 
 	test('the same, with JavaScript off, through ?email', async ({ browser, baseURL }, info) => {
+		// One account makes every change here, and an account may change its email 3 times an hour
+		// (EMAIL_CHANGES_PER_ACCOUNT): with a script on both, this one is the third. Without a script
+		// the page is the server's own HTML, the same in every browser, so the laptop is enough.
+		test.skip(
+			info.project.name === 'confirm-phone',
+			'the account has 3 email changes an hour; the laptop covers the page without a script'
+		);
 		const person = await unconfirmed(browser, baseURL!, info);
 		const quiet = await browser.newContext({
 			...info.project.use,

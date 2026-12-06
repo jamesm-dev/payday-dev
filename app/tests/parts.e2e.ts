@@ -5,7 +5,8 @@ import {
 	test,
 	type BrowserContextOptions,
 	type Locator,
-	type Page
+	type Page,
+	untilStarted
 } from './support/test.ts';
 import { addDays, type CalDate } from '../src/lib/domain/dates.ts';
 import { parseMinor, type Minor } from '../src/lib/domain/money.ts';
@@ -201,13 +202,18 @@ const homeRow = (page: Page, name: string): Locator =>
 
 const LEFT = `${money(parseMinor(PART))} left of ${money(parseMinor(RENT))}`;
 
-/** The Paid early box for one payment on the plan: the same box as on Home. */
+/**
+ * The Paid early box for one payment on the plan: the same box as on Home. The Plan runs a script:
+ * whatever is typed before it has started is put back as the page had it, so it waits for that.
+ */
 async function openBox(page: Page, name: string) {
+	await untilStarted(page);
 	await planRow(page, name)
 		.getByRole('button', { name: new RegExp(`^Paid early: ${name}, `) })
 		.click();
 	const box = page.getByRole('dialog', { name: `Paid early: ${name}` });
 	await expect(box).toBeVisible();
+	await untilStarted(page);
 	return box;
 }
 
@@ -235,6 +241,8 @@ async function paidEarlyInPart(page: Page, name: string, number: number) {
 	await expect(box.getByRole('alert')).toContainText(
 		`That is more than is left (${money(parseMinor(RENT))}).`
 	);
+	// The refusal is a new page: typing before its script starts would be put back as it came.
+	await untilStarted(page);
 	await expect(box.getByRole('radio', { name: 'Another amount' })).toBeChecked();
 	await expect(box.getByLabel('Amount you paid')).toHaveValue('16,000.00');
 
