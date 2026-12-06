@@ -18,7 +18,13 @@ const CYCLE_SEARCH_DAYS = 400;
 // ---- Early payments (ADR-0020) ----
 
 /** One payment marked paid before its due date: the occurrence, the day and moment of the mark. */
-export type EarlyPayment = { occurrence: Occurrence; paidOn: CalDate; markedAt: string };
+export type EarlyPayment = {
+	occurrence: Occurrence;
+	paidOn: CalDate;
+	markedAt: string;
+	/** Paid from somewhere else (see `PaidMark`): paid, but never taken off the number. */
+	elsewhere?: true;
+};
 
 /** `itemId|originalDate`: how an occurrence is named across marks, answers and the engine. */
 export function earlyKey(itemId: string, originalDate: CalDate): string {
@@ -58,7 +64,12 @@ export function earlyPayments(
 		);
 		if (!occurrence || occurrence.kind === 'income') continue;
 		if (mark.paidOn >= occurrence.date) continue;
-		out.push({ occurrence, paidOn: mark.paidOn, markedAt: mark.markedAt });
+		out.push({
+			occurrence,
+			paidOn: mark.paidOn,
+			markedAt: mark.markedAt,
+			...(mark.elsewhere ? { elsewhere: true as const } : {})
+		});
 	}
 	return out.sort(
 		(a, b) =>
@@ -235,9 +246,10 @@ export function safeToSpend(input: SafeToSpendInput): SafeToSpend {
 		missed
 	});
 	// A whole mark pays what is left: the rest after parts and the carry in.
+	// Paid from somewhere else, nothing left the account: the payment is paid, and nothing comes off.
 	const wholeOff = sum(
 		early
-			.filter((e) => markCounts(e, balanceAsOf, input.balanceReadAt))
+			.filter((e) => !e.elsewhere && markCounts(e, balanceAsOf, input.balanceReadAt))
 			.map(
 				(e) =>
 					walk.entries.get(earlyKey(e.occurrence.itemId, e.occurrence.originalDate))?.markPays ??
@@ -250,7 +262,7 @@ export function safeToSpend(input: SafeToSpendInput): SafeToSpend {
 			partsPaid.push({
 				...p,
 				occurrence: entry.occurrence,
-				countsOff: markCounts(p, balanceAsOf, input.balanceReadAt)
+				countsOff: !p.elsewhere && markCounts(p, balanceAsOf, input.balanceReadAt)
 			});
 		}
 	}

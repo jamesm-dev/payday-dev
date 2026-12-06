@@ -54,6 +54,8 @@ export type PaidEarlyLine = {
 	inWindow: boolean;
 	/** True when the money left after the last balance, so it comes off the expected balance. */
 	subtract: boolean;
+	/** Paid from somewhere else than the account: settled, never subtracted (ADR-0020, 2026-12-07). */
+	elsewhere?: true;
 };
 
 /**
@@ -76,6 +78,7 @@ export type PartLine = {
 	paidOn: CalDate;
 	inWindow: boolean;
 	subtract: boolean;
+	elsewhere?: true;
 };
 
 /** An unpaid amount held back on a line of its own, for the update to ask about. */
@@ -157,7 +160,8 @@ export function paymentsSince(input: {
 		const inWindow = e.occurrence.date > since && e.occurrence.date <= today;
 		const afterThisRead =
 			e.paidOn === today && input.todayReadAt != null && e.markedAt > input.todayReadAt;
-		const subtract = markCounts(e, since, input.sinceReadAt) && !afterThisRead;
+		// Paid from somewhere else: settled, and never subtracted from what the account should hold.
+		const subtract = !e.elsewhere && markCounts(e, since, input.sinceReadAt) && !afterThisRead;
 		if (!inWindow && !subtract) continue;
 		if (inWindow) early.add(earlyKey(e.occurrence.itemId, e.occurrence.originalDate));
 		// A whole mark pays what is left after parts (and not a carry it came before).
@@ -166,7 +170,13 @@ export function paymentsSince(input: {
 			entry && entry.markPays !== e.occurrence.amount
 				? { ...e.occurrence, amount: entry.markPays }
 				: e.occurrence;
-		paidEarly.push({ occurrence, paidOn: e.paidOn, inWindow, subtract });
+		paidEarly.push({
+			occurrence,
+			paidOn: e.paidOn,
+			inWindow,
+			subtract,
+			...(e.elsewhere ? { elsewhere: true as const } : {})
+		});
 	}
 
 	const parts: PartLine[] = [];
@@ -176,14 +186,15 @@ export function paymentsSince(input: {
 		for (const p of entry.parts) {
 			const afterThisRead =
 				p.paidOn === today && input.todayReadAt != null && p.markedAt > input.todayReadAt;
-			const subtract = markCounts(p, since, input.sinceReadAt) && !afterThisRead;
+			const subtract = !p.elsewhere && markCounts(p, since, input.sinceReadAt) && !afterThisRead;
 			if (!inWindow && !subtract) continue;
 			parts.push({
 				occurrence: { ...o, amount: p.amount },
 				partId: p.id,
 				paidOn: p.paidOn,
 				inWindow,
-				subtract
+				subtract,
+				...(p.elsewhere ? { elsewhere: true as const } : {})
 			});
 		}
 	}

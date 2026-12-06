@@ -196,6 +196,8 @@ export type CheckInView =
 				amount: string;
 				/** "Mon, Nov 16". */
 				paidOn: string;
+				/** Paid from somewhere else: it never left the account (ADR-0020, 2026-12-07). */
+				elsewhere: boolean;
 			}[];
 			/** Paid early and due in this update's window: already answered, so no answer is needed. */
 			early: {
@@ -205,6 +207,7 @@ export type CheckInView =
 				amount: string;
 				/** "Paid early on Mon, Nov 9". */
 				paidOn: string;
+				elsewhere: boolean;
 			}[];
 	  })
 	| (Common & {
@@ -358,14 +361,16 @@ export async function presentCheckIn(
 					name: line.occurrence.name,
 					date: dateText(line.occurrence.date),
 					amount: money(line.occurrence.amount),
-					paidOn: dateText(line.paidOn)
+					paidOn: dateText(line.paidOn),
+					elsewhere: line.elsewhere === true
 				})),
 				parts: partLines(ctx, missed).map(({ key, line }) => ({
 					key: `${key}|${line.partId}`,
 					name: line.occurrence.name,
 					date: dateText(line.occurrence.date),
 					amount: money(line.occurrence.amount),
-					paidOn: dateText(line.paidOn)
+					paidOn: dateText(line.paidOn),
+					elsewhere: line.elsewhere === true
 				})),
 				lines: lines.map((l) => {
 					const choice = choices.get(l.key);

@@ -167,6 +167,8 @@ export type PaidEarlyLine = {
 	amount: string;
 	/** "Fri, Nov 6 2026": the day it was marked. */
 	paidOn: string;
+	/** "Paid early on Fri, Nov 6 2026", and ", from somewhere else" when it was (ADR-0020). */
+	label: string;
 	itemId: string;
 	originalDate: string;
 };
@@ -362,6 +364,7 @@ export function presentHome(
 				date: dateText(e.occurrence.date),
 				amount: money(paid ?? e.occurrence.amount),
 				paidOn: dateText(e.paidOn),
+				label: `Paid early on ${dateText(e.paidOn)}${e.elsewhere ? ', from somewhere else' : ''}`,
 				itemId: e.occurrence.itemId,
 				originalDate: e.occurrence.originalDate
 			})),
@@ -373,7 +376,7 @@ export function presentHome(
 			.map((p) => ({
 				id: p.id,
 				name: p.occurrence.name,
-				text: `Paid ${money(p.amount)} early`,
+				text: `Paid ${money(p.amount)} early${p.elsewhere ? ' from somewhere else' : ''}`,
 				paidOn: dateText(p.paidOn),
 				due: `Due ${dateText(p.occurrence.date)}`,
 				itemId: p.occurrence.itemId,

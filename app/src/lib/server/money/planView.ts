@@ -52,6 +52,8 @@ export type PaycheckView = {
 		paidEarly: boolean;
 		/** "Fri, Nov 6 2026": the day it was paid early, when it was. */
 		paidOn: string | null;
+		/** Paid early from somewhere else than the account (ADR-0020, amended 2026-12-07). */
+		elsewhere: boolean;
 		optional: boolean;
 		group: string | null;
 		/** "$75.00 left of $150.00", "$150.00 + $75.00 unpaid from Oct 25", "Paid early: ...", or null. */
@@ -69,7 +71,7 @@ export type PaycheckView = {
 		/** Due by the next payday: the number already holds it back, so paying it early leaves the number as it is. */
 		heldNow: boolean;
 		/** The parts paid early on it, each of which can be taken off. */
-		parts: { id: string; amount: string; paidOn: string }[];
+		parts: { id: string; amount: string; paidOn: string; elsewhere: boolean }[];
 		/** A carry in a payment after the next payday: the carry, not the payment, is held back now. */
 		carryHeldNow: string | null;
 	}[];
@@ -149,6 +151,7 @@ export function presentPaycheck(
 					paid,
 					paidEarly: o.paidEarly === true,
 					paidOn: o.paidOn ? dateText(o.paidOn) : null,
+					elsewhere: o.elsewhere === true,
 					optional: itemOf(o.itemId)?.optional === true,
 					group: itemOf(o.itemId)?.group ?? null,
 					note,
@@ -167,7 +170,8 @@ export function presentPaycheck(
 					parts: (paid ? [] : (entry?.parts ?? [])).map((part) => ({
 						id: part.id,
 						amount: money(part.amount),
-						paidOn: dateText(part.paidOn)
+						paidOn: dateText(part.paidOn),
+						elsewhere: part.elsewhere === true
 					})),
 					carryHeldNow:
 						carried > 0 && next !== null && o.date > next && !o.paidEarly && !o.answered

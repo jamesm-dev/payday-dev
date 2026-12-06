@@ -259,21 +259,31 @@ export type PaidEarlyInput = {
 	paid: boolean;
 	amount: Minor | null;
 	shownLeft: Minor | null;
+	/** "Paid from: somewhere else" (`from=elsewhere`); the account otherwise. */
+	fromElsewhere: boolean;
 };
 
 export function checkPaidEarly(item: Item, form: Record<string, unknown>): Checked<PaidEarlyInput> {
 	const base = checkPaidMark(item, form);
 	if (!base.ok) return base;
 	const { originalDate, paid } = base.value;
+	// Anything but "elsewhere" is the account: an old page or a missing field changes nothing.
+	const fromElsewhere = form.from === 'elsewhere';
 	if (!paid || form.amount === undefined) {
-		return { ok: true, value: { originalDate, paid, amount: null, shownLeft: null } };
+		return {
+			ok: true,
+			value: { originalDate, paid, amount: null, shownLeft: null, fromElsewhere }
+		};
 	}
 	const amount = checkAmount(form.amount);
 	if (!amount.ok) return { ok: false, problems: { paid: amount.problems.amount } };
 	// The page's own number, never typed: a missing or odd one is a stale page.
 	const shown = text(form.shownLeft);
 	const shownLeft = /^\d{1,15}$/.test(shown) ? (Number(shown) as Minor) : null;
-	return { ok: true, value: { originalDate, paid, amount: amount.value, shownLeft } };
+	return {
+		ok: true,
+		value: { originalDate, paid, amount: amount.value, shownLeft, fromElsewhere }
+	};
 }
 
 /**

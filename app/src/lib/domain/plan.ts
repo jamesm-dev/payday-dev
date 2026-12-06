@@ -38,6 +38,8 @@ export type SetAsideShare = {
 export type CoverLine = Occurrence & {
 	paidEarly?: true;
 	paidOn?: CalDate;
+	/** Its whole mark was paid from somewhere else than the account (ADR-0020, 2026-12-07). */
+	elsewhere?: true;
 	/**
 	 * Set when parts or a carry touch the line (ADR-0034), with the meaning they have on a reserved
 	 * line: `amount` and `left` are what is left to pay (the carry in included), `full` is the
@@ -220,6 +222,11 @@ export function planPaychecks(
 	const earlyOn = new Map(
 		early.map((e) => [earlyKey(e.occurrence.itemId, e.occurrence.originalDate), e.paidOn])
 	);
+	const earlyElsewhere = new Set(
+		early
+			.filter((e) => e.elsewhere)
+			.map((e) => earlyKey(e.occurrence.itemId, e.occurrence.originalDate))
+	);
 
 	const out: Paycheck[] = [];
 	for (let i = 0; i + 1 < list.length && out.length < count; i++) {
@@ -232,7 +239,12 @@ export function planPaychecks(
 				const key = earlyKey(o.itemId, o.originalDate);
 				const entry = walk.entries.get(key);
 				if (earlyKeys.has(key)) {
-					const line: CoverLine = { ...o, paidEarly: true as const, paidOn: earlyOn.get(key) };
+					const line: CoverLine = {
+						...o,
+						paidEarly: true as const,
+						paidOn: earlyOn.get(key),
+						...(earlyElsewhere.has(key) ? { elsewhere: true as const } : {})
+					};
 					// A mark that paid the carry too says so, and counts what it paid; one made before the
 					// answer paid only the payment, and its carry is in `owedNow`.
 					if (entry && !entry.carryApart) {

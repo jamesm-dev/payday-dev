@@ -112,7 +112,8 @@
 							>{line.date}
 							{#if line.group}<span class="label">{line.group}</span>{/if}
 							{#if line.optional}<span class="label">Optional</span>{/if}
-							{#if line.paidEarly}<span class="label paid">Paid early on {line.paidOn}</span
+							{#if line.paidEarly}<span class="label paid"
+									>Paid early on {line.paidOn}{line.elsewhere ? ', from somewhere else' : ''}</span
 								>{:else if line.paid}<span class="label paid">Paid</span
 								>{:else if line.answered}<span class="label paid">Paid at your payday update</span
 								>{/if}
@@ -159,7 +160,11 @@
 							<form method="POST" action="?/takeOff" class="part">
 								<input type="hidden" name="partId" value={part.id} />
 								<input type="hidden" name="payday" value={paycheck.iso} />
-								<span>Paid {part.amount} early on {part.paidOn}</span>
+								<span
+									>Paid {part.amount} early on {part.paidOn}{part.elsewhere
+										? ', from somewhere else'
+										: ''}</span
+								>
 								<button
 									class="btn quiet small"
 									type="submit"

@@ -322,7 +322,9 @@ export const paidMark = payday.table(
 		id: id(),
 		itemId: integer('item_id').notNull(),
 		originalDate: day('original_date').notNull(),
-		markedAt: text('marked_at').notNull().default(now)
+		markedAt: text('marked_at').notNull().default(now),
+		/** Paid from somewhere else than the account (ADR-0020, amended 2026-12-07). */
+		fromElsewhere: boolean('from_elsewhere').notNull().default(false)
 	},
 	(t) => [uniqueIndex('paid_mark_occurrence').on(t.itemId, t.originalDate)]
 );
@@ -340,7 +342,9 @@ export const paidPart = payday.table(
 		originalDate: day('original_date').notNull(),
 		/** Always above zero. */
 		amountMinor: money('amount_minor').notNull(),
-		markedAt: text('marked_at').notNull().default(now)
+		markedAt: text('marked_at').notNull().default(now),
+		/** Paid from somewhere else than the account (ADR-0020, amended 2026-12-07). */
+		fromElsewhere: boolean('from_elsewhere').notNull().default(false)
 	},
 	(t) => [
 		index('paid_part_occurrence').on(t.itemId, t.originalDate),

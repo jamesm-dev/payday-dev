@@ -82,10 +82,10 @@
 		description="Each paycheck pays for everything up to your following payday. A bill due on a payday comes out of the paycheck before it. Yearly and quarterly bills are saved for a little each payday."
 	/>
 	<p class="muted explain">
-		Did you pay a bill before its day? Tap Paid early, and choose the whole of it, half, or the
-		amount you paid. This takes it off your number now. The paycheck will not keep money for it.
-		Your list marks it with a /, and your next payday update has it ticked already. Tapped by
-		mistake? Tap Undo and the money comes back.
+		Did you pay a bill before its day? Tap Paid early, choose the whole of it, half, or the amount
+		you paid, and say where the money came from. The box says what that does to your number. The
+		paycheck stops keeping money for it, your list marks it with a /, and your next payday update
+		has it ticked already. Tapped by mistake? Tap Undo and your number goes back to what it was.
 	</p>
 	{#if topProblem}
 		<Notice tone="danger" role="alert"><p>{topProblem}</p></Notice>

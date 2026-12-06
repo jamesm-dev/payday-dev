@@ -682,6 +682,8 @@ describe('TSK-86C4B3 the committed fixture restores to the number it was made wi
 			),
 			// Version 1 loan balances had no `readAt`; it is null and comes last.
 			loanBalances: v1.loanBalances.map((b: Record<string, unknown>) => ({ ...b, readAt: null })),
+			// Paid from the account, as every mark was before "Paid from" (ADR-0020, 2026-12-07).
+			paidMarks: v1.paidMarks.map((m: Record<string, unknown>) => ({ ...m, fromElsewhere: false })),
 			paymentConfirmations: v1.paymentConfirmations.map((c: Record<string, unknown>) => ({
 				...c,
 				paidMinor: null,

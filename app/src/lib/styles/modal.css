@@ -209,3 +209,9 @@ html:has(dialog.modal:modal) {
 .pay-early:not(:has(input[value='other']:checked)) .other {
 	display: none;
 }
+
+/* What paying does to the number: only the sentence for the "Paid from" ticked shows. */
+.pay-early:has(input[name='from'][value='elsewhere']:checked) .from-account,
+.pay-early:not(:has(input[name='from'][value='elsewhere']:checked)) .from-elsewhere {
+	display: none;
+}

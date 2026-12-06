@@ -38,7 +38,8 @@ import { checkPaidEarly } from './validate.ts';
 export const NOT_BEFORE_PAYDAY = 'Only a bill due before your next payday can be paid early here.';
 
 /** What was typed, so a refused form can show it again. */
-export type Typed = { itemId: string; originalDate: string; amount: string };
+/** A refused "Paid early", as typed: the box shows it again. `from` is "elsewhere" when chosen. */
+export type Typed = { itemId: string; originalDate: string; amount: string; from?: 'elsewhere' };
 
 export type HomeMarkResult =
 	| { ok: true; paid: boolean; part?: true }
@@ -108,7 +109,12 @@ export async function payEarly(
 	const typed: Typed | undefined =
 		form.amount === undefined
 			? undefined
-			: { itemId: raw, originalDate: String(form.originalDate ?? ''), amount: String(form.amount) };
+			: {
+					itemId: raw,
+					originalDate: String(form.originalDate ?? ''),
+					amount: String(form.amount),
+					...(form.from === 'elsewhere' ? { from: 'elsewhere' as const } : {})
+				};
 	const refuse = (problem: string): HomeMarkResult => ({
 		ok: false,
 		status: 400,
@@ -117,7 +123,7 @@ export async function payEarly(
 	});
 	const checked = checkPaidEarly(item, form);
 	if (!checked.ok) return refuse(Object.values(checked.problems)[0]);
-	const { originalDate, paid, amount, shownLeft } = checked.value;
+	const { originalDate, paid, amount, shownLeft, fromElsewhere } = checked.value;
 	if (paid && options.window) {
 		const plan = await loadPlan(db, ownerId, now);
 		const next = nextPayday(plan.items, plan.overrides, plan.today);
@@ -133,7 +139,7 @@ export async function payEarly(
 		}
 	}
 	if (!paid || amount === null) {
-		await setPaidMark(db, ownerId, Number(item.id), originalDate, paid, now);
+		await setPaidMark(db, ownerId, Number(item.id), originalDate, paid, now, fromElsewhere);
 		return { ok: true, paid };
 	}
 
@@ -152,7 +158,7 @@ export async function payEarly(
 			await lockOwner(tx, ownerId);
 			const again = await leftToPay(tx, ownerId, item, originalDate, now);
 			if (!again || again.left !== shownLeft) return PART_STALE;
-			await setPaidMark(tx, ownerId, Number(item.id), originalDate, true, now);
+			await setPaidMark(tx, ownerId, Number(item.id), originalDate, true, now, fromElsewhere);
 			return null;
 		});
 		if (marked !== null) return refuse(marked);
@@ -161,7 +167,13 @@ export async function payEarly(
 	const added = await addPaidPart(
 		db,
 		ownerId,
-		{ itemId: Number(item.id), originalDate, amount: minor(amount), shownLeft: minor(left) },
+		{
+			itemId: Number(item.id),
+			originalDate,
+			amount: minor(amount),
+			shownLeft: minor(left),
+			fromElsewhere
+		},
 		now
 	);
 	if (!added.ok) return refuse(added.message);

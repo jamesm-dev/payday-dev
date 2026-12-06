@@ -65,14 +65,14 @@ const COPY_ORDER = [
 	'loan_balance'
 ];
 
-/** Every row of these, as text and without the new columns, in a fixed order. */
+/** Every row of these, as text and without the columns 0009 and later add, in a fixed order. */
 async function rawRows(db: Db): Promise<Record<string, string>> {
 	const out: Record<string, string> = {};
 	for (const table of COPY_ORDER) {
 		out[table] = rowsOf<{ rows: string }>(
 			await db.execute(
 				sql.raw(
-					`select coalesce(jsonb_agg(to_jsonb(t) - 'paid_minor' - 'carries' order by t.id), '[]')::text as rows from payday.${table} t`
+					`select coalesce(jsonb_agg(to_jsonb(t) - 'paid_minor' - 'carries' - 'from_elsewhere' order by t.id), '[]')::text as rows from payday.${table} t`
 				)
 			)
 		)[0]!.rows;
@@ -86,7 +86,7 @@ async function copyOld(from: Db, to: Db) {
 		const rows = rowsOf<{ j: unknown }>(
 			await from.execute(
 				sql.raw(
-					`select to_jsonb(t) - 'paid_minor' - 'carries' as j from payday.${table} t order by t.id`
+					`select to_jsonb(t) - 'paid_minor' - 'carries' - 'from_elsewhere' as j from payday.${table} t order by t.id`
 				)
 			)
 		);

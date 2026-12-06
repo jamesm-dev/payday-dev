@@ -435,7 +435,9 @@ export async function setPaidMark(
 	itemId: number,
 	originalDate: CalDate,
 	paid: boolean,
-	now: Date
+	now: Date,
+	/** Paid from somewhere else than the account: paid, but nothing comes off the number. */
+	fromElsewhere = false
 ): Promise<boolean> {
 	return db.transaction(async (tx) => {
 		await lockOwner(tx, ownerId);
@@ -455,10 +457,10 @@ export async function setPaidMark(
 			}
 			await tx
 				.insert(paidMark)
-				.values({ itemId, originalDate, markedAt })
+				.values({ itemId, originalDate, markedAt, fromElsewhere })
 				.onConflictDoUpdate({
 					target: [paidMark.itemId, paidMark.originalDate],
-					set: { markedAt }
+					set: { markedAt, fromElsewhere }
 				});
 		} else {
 			await tx
@@ -558,15 +560,19 @@ export async function standingPaidMarks(
 ): Promise<PaidMark[]> {
 	const answers = await latestAnswers(db, ownerId);
 	const marks: PaidMark[] = [];
-	for (const [key, markedAt] of await listPaidMarks(db, items)) {
+	const ids = items.map((i) => Number(i.id));
+	const rows =
+		ids.length === 0 ? [] : await db.select().from(paidMark).where(inArray(paidMark.itemId, ids));
+	for (const row of rows) {
+		const key = occurrenceKey(String(row.itemId), row.originalDate);
 		const answer = answers.get(key);
-		if (answer && markedAt <= answer.at) continue;
-		const [itemId, originalDate] = key.split('|');
+		if (answer && row.markedAt <= answer.at) continue;
 		marks.push({
-			itemId,
-			originalDate: parseCalDate(originalDate),
-			paidOn: todayIn(timeZone ?? 'UTC', new Date(markedAt)),
-			markedAt
+			itemId: String(row.itemId),
+			originalDate: parseCalDate(row.originalDate),
+			paidOn: todayIn(timeZone ?? 'UTC', new Date(row.markedAt)),
+			markedAt: row.markedAt,
+			...(row.fromElsewhere ? { elsewhere: true } : {})
 		});
 	}
 	return marks.sort(
@@ -631,7 +637,14 @@ async function leftNow(
 export async function addPaidPart(
 	db: Db,
 	ownerId: number,
-	input: { itemId: number; originalDate: CalDate; amount: Minor; shownLeft: Minor },
+	input: {
+		itemId: number;
+		originalDate: CalDate;
+		amount: Minor;
+		shownLeft: Minor;
+		/** Paid from somewhere else than the account: nothing comes off the number for it. */
+		fromElsewhere?: boolean;
+	},
 	now: Date
 ): Promise<PartResult> {
 	const refuse = (message: string): PartResult => ({ ok: false, message });
@@ -674,7 +687,8 @@ export async function addPaidPart(
 				itemId: input.itemId,
 				originalDate: input.originalDate,
 				amountMinor: input.amount,
-				markedAt: now.toISOString()
+				markedAt: now.toISOString(),
+				fromElsewhere: input.fromElsewhere === true
 			})
 			.returning({ id: paidPart.id });
 		return { ok: true as const, id: row.id };
@@ -748,7 +762,8 @@ export async function listPaidParts(
 		originalDate: parseCalDate(p.originalDate),
 		amount: minor(p.amountMinor),
 		paidOn: todayIn(timeZone ?? 'UTC', new Date(p.markedAt)),
-		markedAt: p.markedAt
+		markedAt: p.markedAt,
+		...(p.fromElsewhere ? { elsewhere: true } : {})
 	}));
 }
 

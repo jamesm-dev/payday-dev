@@ -38,7 +38,14 @@ export function carryKey(itemId: string, originalDate: CalDate): string {
 }
 
 /** A part as paid: all of it left the account, even when it overshoots what is due. */
-export type CountedPart = { id: string; amount: Minor; paidOn: CalDate; markedAt: string };
+export type CountedPart = {
+	id: string;
+	amount: Minor;
+	paidOn: CalDate;
+	markedAt: string;
+	/** Paid from somewhere else (see `PaidPart`). */
+	elsewhere?: true;
+};
 
 export type LedgerEntry = {
 	occurrence: Occurrence;
@@ -266,7 +273,13 @@ export function ledger(input: LedgerInput): Ledger {
 			let paidBefore = 0;
 			let paidAfter = 0;
 			for (const p of eligible) {
-				counted.push({ id: p.id, amount: p.amount, paidOn: p.paidOn, markedAt: p.markedAt });
+				counted.push({
+					id: p.id,
+					amount: p.amount,
+					paidOn: p.paidOn,
+					markedAt: p.markedAt,
+					...(p.elsewhere ? { elsewhere: true as const } : {})
+				});
 				if (carry > 0 && carryAt !== null && isBefore(p.markedAt, carryAt)) {
 					paidBefore += Math.max(0, Math.min(p.amount, own - paidBefore));
 				} else {

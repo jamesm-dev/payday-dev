@@ -47,7 +47,7 @@
 		closeHref: string;
 		markProblem?: string;
 		/** What was typed in a refused "Paid early", so the box shows it again with the words. */
-		markTyped?: { itemId: string; originalDate: string; amount: string };
+		markTyped?: { itemId: string; originalDate: string; amount: string; from?: 'elsewhere' };
 		onclose: () => void;
 	} = $props();
 
@@ -64,9 +64,12 @@
 	const item = $derived(payItem ?? closing);
 
 	/** In the box: what was refused, the choice it was, and what was typed for another amount. */
-	const refused = $derived(
-		item && markTyped && keyOf(markTyped) === keyOf(item) ? markTyped.amount : undefined
+	const refusedTyped = $derived(
+		item && markTyped && keyOf(markTyped) === keyOf(item) ? markTyped : undefined
 	);
+	const refused = $derived(refusedTyped?.amount);
+	/** "Paid from": the account unless a refused try said somewhere else. */
+	const elsewhere = $derived(refusedTyped?.from === 'elsewhere');
 	const choice = $derived(
 		refused === undefined || refused === item?.leftField
 			? 'full'
@@ -98,9 +101,6 @@
 			<p class="muted">
 				Due {item.date}.{#if item.note}
 					{item.note}.{/if}
-				{item.held === false
-					? 'It comes off your number now, and its paycheck stops keeping money for it.'
-					: 'Your number stays the same: the money was kept aside for it.'}
 			</p>
 			<fieldset class="choices">
 				<legend>How much did you pay?</legend>
@@ -141,6 +141,34 @@
 					<small class="hint" id="pay-other-hint">Up to {item.amount}.</small>
 				</div>
 			</fieldset>
+			<fieldset class="choices">
+				<legend>Paid from</legend>
+				<label class="choice">
+					<input type="radio" name="from" value="account" checked={!elsewhere} />
+					<span class="what">Your account</span>
+				</label>
+				<label class="choice">
+					<input type="radio" name="from" value="elsewhere" checked={elsewhere} />
+					<span class="what">Somewhere else: cash, another account or a wallet</span>
+				</label>
+			</fieldset>
+			<!-- What it does to the number, for the choice ticked (CSS, so it needs no script). -->
+			{#if item.held === false}
+				<p class="muted from-account" data-testid="pay-effect">
+					It comes off your number now, and its paycheck stops keeping money for it.
+				</p>
+				<p class="muted from-elsewhere" data-testid="pay-effect">
+					Your number stays the same: the money did not leave your account. Its paycheck stops
+					keeping money for it.
+				</p>
+			{:else}
+				<p class="muted from-account" data-testid="pay-effect">
+					Your number stays the same: the money was kept aside for it.
+				</p>
+				<p class="muted from-elsewhere" data-testid="pay-effect">
+					Your number goes up by what you paid: it was kept aside, and your account still has it.
+				</p>
+			{/if}
 			{#if refused !== undefined && markProblem}
 				<p class="problem" role="alert">{markProblem}</p>
 			{/if}

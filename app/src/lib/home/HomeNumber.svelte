@@ -184,8 +184,8 @@
 {:else}
 	{#if marking && (view.reserved.some((r) => r.canMarkEarly) || view.paidEarlyLines.length > 0)}
 		<p class="muted" data-testid="paid-early-help">
-			Paid one already? Tap Paid early. Your number stays the same: the money was kept aside for it.
-			Paid only part? Choose half, or type the amount.
+			Paid one already? Tap Paid early, and say where the money came from. Paid only part? Choose
+			half, or type the amount.
 		</p>
 	{/if}
 	{#if marking && markProblem && !rowShowsProblem}<p class="problem" role="alert">
@@ -260,7 +260,7 @@
 					{@render check('paid')}
 					<span class="main"
 						>{item.name}<span class="sub"
-							>{item.date} <span class="label paid">Paid early on {item.paidOn}</span></span
+							>{item.date} <span class="label paid">{item.label}</span></span
 						></span
 					>
 					<span class="money">{item.amount}</span>

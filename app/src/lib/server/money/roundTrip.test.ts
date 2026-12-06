@@ -72,11 +72,14 @@ describe('TSK-89ee29 a full backup round-trips everything recent work added', ()
 			.set({ groupName: 'GCash', optional: true })
 			.where(eq(scheduleItem.id, phone.id));
 		await db.update(scheduleItem).set({ groupName: 'Bank' }).where(eq(scheduleItem.id, rent.id));
-		await db.insert(paidMark).values({ itemId: phone.id, originalDate: '2026-11-01' });
-		// Part payments paid early, two on one bill.
+		// Paid early from somewhere else (TSK-f91355): the choice must survive.
+		await db
+			.insert(paidMark)
+			.values({ itemId: phone.id, originalDate: '2026-11-01', fromElsewhere: true });
+		// Part payments paid early, two on one bill, one of them from somewhere else.
 		await db.insert(paidPart).values([
 			{ itemId: rent.id, originalDate: '2026-11-01', amountMinor: 50000 },
-			{ itemId: rent.id, originalDate: '2026-11-01', amountMinor: 20000 }
+			{ itemId: rent.id, originalDate: '2026-11-01', amountMinor: 20000, fromElsewhere: true }
 		]);
 		// Expenses: one with a note, one without, one that came from a phone's queue (so it has a receipt).
 		await addExpense(db, 1, { amount: minor(1250), note: 'Lunch', spentOn: d('2026-10-15') }, NOW);
@@ -202,6 +205,8 @@ describe('TSK-89ee29 a full backup round-trips everything recent work added', ()
 		expect(doc.paymentConfirmations.map((c) => c.paidMinor)).toContain(2000);
 		expect(doc.carryPayments.map((c) => c.amountMinor)).toEqual([700, 0]);
 		expect(doc.expenses).toHaveLength(3);
+		expect(doc.paidMarks.map((m) => m.fromElsewhere)).toEqual([true]);
+		expect(doc.paidParts.map((p) => p.fromElsewhere)).toEqual([false, true]);
 		expect(doc.loans.some((l) => l.closedAt !== null)).toBe(true);
 
 		const text = backupText(doc);

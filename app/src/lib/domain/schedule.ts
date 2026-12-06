@@ -50,6 +50,12 @@ export type PaidMark = {
 	originalDate: CalDate;
 	paidOn: CalDate;
 	markedAt: string;
+	/**
+	 * Paid from somewhere else than the account the balance is of (cash, another account, a wallet):
+	 * the payment is paid, but nothing comes off the number or the account for it (ADR-0020,
+	 * amended 2026-12-07). Missing means from the account.
+	 */
+	elsewhere?: boolean;
 };
 
 /**
@@ -64,6 +70,8 @@ export type PaidPart = {
 	amount: Minor;
 	paidOn: CalDate;
 	markedAt: string;
+	/** As on a `PaidMark`: paid from somewhere else, so it never comes off the number. */
+	elsewhere?: boolean;
 };
 
 /**

@@ -78,6 +78,13 @@
       "when": 1796571222737,
       "tag": "0010_carry_payment",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796591335651,
+      "tag": "0011_paid_from_elsewhere",
+      "breakpoints": true
     }
   ]
 }

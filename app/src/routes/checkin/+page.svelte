@@ -257,7 +257,10 @@
 								<span class="what">{line.name}</span>
 								<span class="when"
 									>{line.date}
-									<span class="tag" data-testid="paid-early">Paid early on {line.paidOn}</span
+									<span class="tag" data-testid="paid-early"
+										>Paid early on {line.paidOn}{line.elsewhere
+											? ', from somewhere else'
+											: ''}</span
 									></span
 								>
 							</span>
@@ -278,7 +281,9 @@
 						<span class="what">{line.name}</span>
 						<span class="when">{line.date}</span>
 						<span class="tag" data-testid="paid-part-early"
-							>Paid {line.amount} early on {line.paidOn}</span
+							>Paid {line.amount} early on {line.paidOn}{line.elsewhere
+								? ', from somewhere else'
+								: ''}</span
 						>
 					</p>
 				{/each}

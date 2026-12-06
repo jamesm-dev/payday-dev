@@ -26,7 +26,8 @@
  * (ADR-0034). Files of versions 1 to 3 restore with no parts, `paidMinor` null and `carries` false.
  * Version 4 also holds `carryPayments`, what a payday update paid on an unpaid amount held on its own.
  * Version 4 was never released, so the array is optional in it: a version 4 file made before it
- * existed still restores, with none.
+ * existed still restores, with none. Likewise `fromElsewhere` on each paid mark and part (ADR-0020,
+ * amended 2026-12-07): missing, it is false, paid from the account, as every mark was before it.
  * Version 2 (version 1 had no twice-a-month second day and no main-pay flag). A file with a higher
  * version is refused as "newer"; change the shape, bump the version. A version 1 file is still read:
  * its second day is null and its main pay is inferred, by the rule migration 0003 used.
@@ -121,7 +122,13 @@ export type BackupDocument = {
 		newAmountMinor: number | null;
 		createdAt: string;
 	}[];
-	paidMarks: { id: number; itemId: number; originalDate: string; markedAt: string }[];
+	paidMarks: {
+		id: number;
+		itemId: number;
+		originalDate: string;
+		markedAt: string;
+		fromElsewhere: boolean;
+	}[];
 	/** Early parts of payments (version 4); empty in a parsed older file. */
 	paidParts: {
 		id: number;
@@ -129,6 +136,7 @@ export type BackupDocument = {
 		originalDate: string;
 		amountMinor: number;
 		markedAt: string;
+		fromElsewhere: boolean;
 	}[];
 	expenses: {
 		id: number;
@@ -309,14 +317,16 @@ async function readBackup(db: Db, ownerId: number, now: Date): Promise<BackupDoc
 			id: m.id,
 			itemId: m.itemId,
 			originalDate: m.originalDate,
-			markedAt: m.markedAt
+			markedAt: m.markedAt,
+			fromElsewhere: m.fromElsewhere
 		})),
 		paidParts: paidPartRows.map((p) => ({
 			id: p.id,
 			itemId: p.itemId,
 			originalDate: p.originalDate,
 			amountMinor: p.amountMinor,
-			markedAt: p.markedAt
+			markedAt: p.markedAt,
+			fromElsewhere: p.fromElsewhere
 		})),
 		expenses: expenseRows.map((e) => ({
 			id: e.id,
@@ -487,6 +497,10 @@ class Fields {
 	}
 	boolOrNull(key: string): boolean | null {
 		return this.r[key] === null ? null : this.bool(key);
+	}
+	/** A flag added inside a version: missing is false, anything else must be true or false. */
+	boolOrFalse(key: string): boolean {
+		return this.r[key] === undefined ? false : this.bool(key);
 	}
 	date(key: string): string {
 		const v = this.str(key);
@@ -697,7 +711,8 @@ export function parseBackup(text: string): ParsedBackup {
 			id: 0,
 			itemId: f.ref('itemId', items.ids, 'item'),
 			originalDate: f.date('originalDate'),
-			markedAt: f.stamp('markedAt')
+			markedAt: f.stamp('markedAt'),
+			fromElsewhere: f.boolOrFalse('fromElsewhere')
 		};
 		once(marksSeen, 'a paid mark', 'payment', row.itemId, row.originalDate);
 		return row;
@@ -710,7 +725,8 @@ export function parseBackup(text: string): ParsedBackup {
 			itemId: f.ref('itemId', items.ids, 'item'),
 			originalDate: f.date('originalDate'),
 			amountMinor: f.atLeast('amountMinor', 1),
-			markedAt: f.stamp('markedAt')
+			markedAt: f.stamp('markedAt'),
+			fromElsewhere: f.boolOrFalse('fromElsewhere')
 		};
 		// Pay is never paid early: the app writes parts only on bills and loan payments.
 		if (items.rows.some((i) => i.id === row.itemId && i.row.kind === 'income')) {

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from './support/test.ts';
+import { expect, test, type Locator, type Page } from './support/test.ts';
 import { listLines, paycheckList } from '../src/lib/domain/paycheckList.ts';
 import { addDays, parseCalDate } from '../src/lib/domain/dates.ts';
 import { minor, type Minor } from '../src/lib/domain/money.ts';
@@ -230,7 +230,7 @@ test.describe('TSK-342C1F paying a bill early from the home screen, at phone siz
 		}
 		const before = toMinor(await number.innerText());
 		await expect(page.getByTestId('paid-early-help')).toContainText(
-			'Your number stays the same: the money was kept aside for it.'
+			'Tap Paid early, and say where the money came from.'
 		);
 		const kept = page.getByTestId('reserved');
 		const row = kept.getByRole('listitem').filter({ hasText: name });
@@ -292,6 +292,31 @@ test.describe('TSK-342C1F paying a bill early from the home screen, at phone siz
 		await expect(row.first().locator('.check.due')).toHaveCount(1);
 		expect(toMinor(await number.innerText())).toBe(before);
 
+		// TSK-41fb6d TSK-e9de2d TSK-7eb20f Paid from: the account is ticked, and the box says the number
+		// stays. Somewhere else says it goes up, and it does, by the whole; Home says where it came from.
+		const effect = (scope: Locator) => scope.locator('[data-testid="pay-effect"]:visible');
+		await paidEarly.click();
+		await expect(box.getByRole('radio', { name: 'Your account' })).toBeChecked();
+		await expect(effect(box)).toHaveText(/^Your number stays the same/);
+		await box.getByRole('radio', { name: /^Somewhere else/ }).check();
+		await expect(effect(box)).toHaveText(/^Your number goes up by what you paid/);
+		const whole = toMinor(
+			await box
+				.locator('label', { has: page.getByRole('radio', { name: /^Full/ }) })
+				.locator('.money')
+				.innerText()
+		);
+		await box.getByRole('button', { name: 'Pay', exact: true }).click();
+		await expect(page.getByRole('status')).toContainText('Marked paid early.');
+		await expect(early).toContainText('from somewhere else');
+		expect(toMinor(await number.innerText())).toBe(before + whole);
+		await early
+			.getByRole('button', { name: new RegExp(`^Undo paid early: ${name}, `) })
+			.first()
+			.click();
+		await expect(page.getByTestId('paid-early-lines')).toHaveCount(0);
+		expect(toMinor(await number.innerText())).toBe(before);
+
 		// Without a script: Paid early is a link to the page with the box open. Another amount shows
 		// its field once ticked; too much is refused in the box, keeping what was typed; Close leaves.
 		const plain = await browser.newContext({ ...info.project.use, javaScriptEnabled: false });
@@ -318,6 +343,27 @@ test.describe('TSK-342C1F paying a bill early from the home screen, at phone siz
 		await plainBox.getByRole('link', { name: 'Close' }).click();
 		await expect(noScript).toHaveURL(/\/$/);
 		await expect(noScript.getByRole('dialog')).toBeHidden();
+
+		// TSK-41fb6d TSK-7eb20f Paid from, without a script: the sentence follows the tick (CSS), and
+		// the choice goes with the plain form. Undo puts it back.
+		await plainRow
+			.getByRole('button', { name: new RegExp(`^Paid early: ${name}, `) })
+			.first()
+			.click();
+		await expect(effect(plainBox)).toHaveText(/^Your number stays the same/);
+		await plainBox.getByRole('radio', { name: /^Somewhere else/ }).check();
+		await expect(effect(plainBox)).toHaveText(/^Your number goes up by what you paid/);
+		await plainBox.getByRole('button', { name: 'Pay', exact: true }).click();
+		const plainNumber = noScript.getByTestId('safe-to-spend');
+		const plainEarly = noScript.getByTestId('paid-early-lines');
+		await expect(plainEarly).toContainText('from somewhere else');
+		expect(toMinor(await plainNumber.innerText())).toBe(before + whole);
+		await plainEarly
+			.getByRole('button', { name: new RegExp(`^Undo paid early: ${name}, `) })
+			.first()
+			.click();
+		await expect(plainEarly).toHaveCount(0);
+		expect(toMinor(await plainNumber.innerText())).toBe(before);
 		await plain.close();
 		expect(toMinor(await number.innerText())).toBe(before);
 
