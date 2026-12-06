@@ -66,6 +66,15 @@ async function passkeyIdentity(db: Db, ownerId: number) {
  * `bound` ties an add-passkey challenge to the session that asked, so another session cannot
  * finish it (pass the same value to finishRegistration).
  */
+/*
+ * The key types a new passkey may use: ES256 (-7) and RS256 (-257), the pair GitHub asks for. Left to
+ * itself, SimpleWebAuthn 14 puts ML-DSA-44 (-48) and EdDSA (-8) first on a runtime with post-quantum
+ * crypto (Node 24.7 and later), which is experimental. Windows 10's Windows Hello makes RS256 keys, and
+ * with those entries first it offered "insert your security key" instead of the PIN. Sign-in checks use
+ * the key's own stored type, so passkeys made before this still work.
+ */
+export const PASSKEY_ALGORITHMS = [-7, -257];
+
 export async function beginRegistration(
 	db: Db,
 	rp: RelyingParty,
@@ -87,6 +96,9 @@ export async function beginRegistration(
 			id: p.id,
 			transports: parseTransports(p.transports)
 		})),
+		supportedAlgorithmIDs: PASSKEY_ALGORITHMS,
+		// This device's own PIN, fingerprint or face: without it Windows 10 offered a USB security key.
+		preferredAuthenticatorType: 'localDevice',
 		authenticatorSelection: { residentKey: 'required', userVerification: 'required' }
 	});
 	return {
@@ -114,6 +126,7 @@ export async function finishRegistration(
 			expectedChallenge: challenge,
 			expectedOrigin: rp.origin,
 			expectedRPID: rp.id,
+			supportedAlgorithmIDs: PASSKEY_ALGORITHMS,
 			requireUserVerification: true
 		});
 	} catch (error) {

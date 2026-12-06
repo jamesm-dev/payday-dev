@@ -9,6 +9,17 @@ import { beginAuthentication, beginRegistration, relyingPartyFrom } from './weba
 describe('TSK-D7D015 asking for options keeps its challenge in the database, bounded', () => {
 	const rp = relyingPartyFrom(new URL('https://payday.example/signin'));
 
+	it('TSK-87ef96 asks for ES256 then RS256 only, so Windows 10 offers its PIN', async () => {
+		const db = await freshDb();
+		await db.insert(owner).values(ownerRow(1));
+		const { options } = await beginRegistration(db, rp, 'register', 1);
+		expect(options.pubKeyCredParams.map((p) => p.alg)).toEqual([-7, -257]);
+		expect(options.authenticatorSelection?.authenticatorAttachment).toBe('platform');
+		expect(options.hints).toEqual(['client-device']);
+		expect(options.authenticatorSelection?.residentKey).toBe('required');
+		expect(options.authenticatorSelection?.userVerification).toBe('required');
+	});
+
 	it('holds each challenge as a row, and a flood cannot grow the table past its cap', async () => {
 		const db = await freshDb();
 		await db.insert(owner).values(ownerRow(1));

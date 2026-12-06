@@ -1,5 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { clearSessionCookie, currentSessionId } from '#lib/server/auth/cookie.ts';
+import { forgetEmail } from '#lib/server/auth/rememberedEmail.ts';
 import { deleteAccount } from '#lib/server/auth/deleteAccount.ts';
 import { sessionExists } from '#lib/server/auth/session.ts';
 import { STEP_UP_MESSAGE, stepUps } from '#lib/server/auth/stepUp.ts';
@@ -71,6 +72,8 @@ export const actions: Actions = {
 		// Counts only: never who it was.
 		log({ level: 'info', msg: 'account deleted by its owner', ...gone });
 		clearSessionCookie(cookies, url);
+		// The account is gone: this device must not keep offering its email (ADR-0030).
+		forgetEmail(cookies, url);
 		setFlash(cookies, 'account-deleted');
 		redirect(303, '/signin');
 	}

@@ -1,8 +1,11 @@
 import type { Cookies } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
 import { lockOwner } from '#lib/server/db/lock.ts';
 import type { Db } from '#lib/server/db/open.ts';
+import { owner } from '#lib/server/db/schema.ts';
 import { getPasswordHash } from './password.ts';
 import { createSession, SECURE_SESSION_COOKIE, SESSION_COOKIE } from './session.ts';
+import { rememberEmail } from './rememberedEmail.ts';
 import { stepUps } from './stepUp.ts';
 import { sha256Hex } from './tokens.ts';
 
@@ -79,8 +82,13 @@ export function startSession(
 		// anyone who could "Confirm with Google" could sign out and in again for the full 5 minutes.
 		else if (method === 'google') await stepUps.markGoogleConfirmation(tx, sessionId);
 		else await stepUps.markAssertion(tx, sessionId);
-		// The cookie last: nothing is set if the session could not be made.
+		// Every way in passes here, so this device now knows whose door it is (ADR-0030). The first owner
+		// may have no email yet: then whatever the device remembers is left alone. Read before any cookie
+		// is set, so a failed read leaves nothing behind.
+		const [who] = await tx.select({ email: owner.email }).from(owner).where(eq(owner.id, ownerId));
+		// The cookies last: nothing is set if the session could not be made.
 		setSessionCookie(event.cookies, event.url, token, expiresAt);
+		if (who?.email) rememberEmail(event.cookies, event.url, who.email);
 	});
 }
 

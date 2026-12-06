@@ -1,7 +1,8 @@
 import { expect, test } from './support/test.ts';
-import { SIGNED_OUT } from './support/auth.ts';
+import { SIGNED_OUT, submitEmail } from './support/auth.ts';
 import {
 	fillSignUp,
+	finishSignUp,
 	newAddress,
 	newEmail,
 	PEOPLE_PASSWORD,
@@ -24,7 +25,7 @@ test.describe.serial('TSK-a9d999 a new person signs up', () => {
 		context
 	}) => {
 		const answer = page.waitForResponse(
-			(r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/signin/new'
+			(r) => r.request().method() === 'POST' && new URL(r.url()).search === '?/signup'
 		);
 		const codes = await signUp(page, { email, address: newAddress() });
 
@@ -61,24 +62,18 @@ test.describe.serial('TSK-a9d999 a new person signs up', () => {
 
 	test('TSK-01b260 Continue takes a new person on to setup', async ({ page }) => {
 		await signUp(page, { email: newEmail(), address: newAddress() });
-		await page.getByRole('link', { name: 'Continue' }).click();
-		await expect(page).toHaveURL(/\/setup$/);
+		await finishSignUp(page);
 		await expect(page.getByRole('heading', { name: "Let's set up Payday" })).toBeVisible();
 	});
 
-	test('TSK-a9d999 an email that is taken is refused in plain words, in any case', async ({
+	test('TSK-a9d999 TSK-b04b9c an email that is taken, in any case, goes on to its password, not to a second account', async ({
 		page
 	}) => {
 		await presentAs(page, newAddress());
-		await fillSignUp(page, { email: email.toUpperCase() });
-		await page.getByRole('button', { name: 'Create a free account' }).click();
-		await expect(page.getByRole('alert')).toContainText(
-			'An account with this email already exists. Sign in instead.'
-		);
-		await expect(page.getByRole('alert').getByRole('link', { name: 'Sign in' })).toHaveAttribute(
-			'href',
-			'/signin'
-		);
+		await submitEmail(page, email.toUpperCase());
+		await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
+		await expect(page.getByLabel('New password', { exact: true })).toHaveCount(0);
+		await expect(page.getByLabel('Email', { exact: true })).toHaveValue(email);
 	});
 });
 
@@ -92,11 +87,14 @@ test.describe('TSK-a9d999 the form refuses mistakes in plain words', () => {
 		await expect(page.getByRole('alert')).toContainText(
 			'The two passwords are not the same. Type the same one twice.'
 		);
-		await expect(page.getByRole('heading', { name: 'Create a free account' })).toBeVisible();
+		// Still at the new-password step, with the email kept.
+		await expect(page.getByLabel('New password', { exact: true })).toBeVisible();
+		await expect(page.getByLabel('Email', { exact: true })).toHaveValue(/@example\.test$/);
 	});
 
 	test('TSK-a9d999 the page says plainly that no email is sent', async ({ page }) => {
-		await page.goto('/signin/new');
+		await presentAs(page, newAddress());
+		await fillSignUp(page, { email: newEmail() });
 		await expect(page.getByText('Payday does not check or email this address')).toBeVisible();
 	});
 });

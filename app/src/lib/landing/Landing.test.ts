@@ -11,11 +11,11 @@ const links = (body: string, label: string) =>
 	);
 
 describe('TSK-cd259c the product page and the cap on accounts', () => {
-	it('offers "Create a free account" to /signin/new in the first screen and at the end, and "Sign in" beside it', () => {
+	it('TSK-ca957b offers "Create a free account" to /signin (the one door) in the first screen and at the end, and "Sign in" beside it', () => {
 		const body = html(true);
 		const create = links(body, 'Create a free account');
 		expect(create).toHaveLength(2);
-		for (const link of create) expect(link[1]).toBe('/signin/new');
+		for (const link of create) expect(link[1]).toBe('/signin');
 		const signIn = links(body, 'Sign in');
 		expect(signIn).toHaveLength(3);
 		for (const link of signIn) expect(link[1]).toBe('/signin');

@@ -13,7 +13,7 @@ test.describe('TSK-0a6680 a visitor at the door', () => {
 	test('sees the sign-in form, and is not let into anyone’s budget', async ({ page }) => {
 		await page.goto('/schedule');
 		await expect(page).toHaveURL(/\/signin/);
-		await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+		await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
 	});
 });

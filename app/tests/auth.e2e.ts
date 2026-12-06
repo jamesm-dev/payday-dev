@@ -3,6 +3,7 @@ import {
 	addVirtualAuthenticator,
 	newDevice,
 	OWNER_EMAIL,
+	openPasswordStep,
 	OWNER_PASSWORD,
 	readOwner,
 	SIGNED_OUT,
@@ -37,8 +38,8 @@ const CODE_SLICE: Record<string, number> = { iphone: 0, android: 3, laptop: 6 };
 const codeFor = (project: string, n: 0 | 1) => readOwner().recoveryCodes[CODE_SLICE[project] + n];
 
 async function signInWithCode(page: Page, code: string) {
-	await page.goto('/signin');
-	await page.waitForLoadState('networkidle');
+	// The recovery code is on the password step, so the email comes first.
+	await openPasswordStep(page);
 	await page.getByText('Use a recovery code').click();
 	await page.getByLabel('Recovery code').fill(code);
 	await page.getByRole('button', { name: 'Sign in with recovery code' }).click();
@@ -53,9 +54,10 @@ async function expectSetNewPassword(page: Page) {
 test.describe('TSK-46617D registration is closed once the owner exists', () => {
 	test.use({ storageState: SIGNED_OUT });
 
-	test('a second visit shows sign-in, not "create your password"', async ({ page }) => {
+	test('a second visit asks for the email, not "create your password"', async ({ page }) => {
 		await page.goto('/signin');
-		await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
+		await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0);
 		await expect(page.getByRole('button', { name: 'Create your password' })).toHaveCount(0);
 		await expect(page.getByLabel('Setup code')).toHaveCount(0);
 	});
@@ -96,8 +98,7 @@ test.describe('TSK-D7D015 password sign-in on any device', () => {
 	}) => {
 		await page.goto('/settings/security');
 		await expect(page).toHaveURL(/\/signin\?next=%2Fsettings%2Fsecurity$/);
-		await page.waitForLoadState('networkidle'); // the form is safe to use once the page has hydrated
-		await page.getByLabel('Email', { exact: true }).fill(OWNER_EMAIL);
+		await openPasswordStep(page, OWNER_EMAIL, null); // once the page has hydrated
 		await page.getByLabel('Password', { exact: true }).fill(OWNER_PASSWORD);
 		await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
@@ -191,7 +192,9 @@ test.describe('TSK-D7D015 passkey sign-in, and adding a second passkey', () => {
 		expect(await second.credentials()).toHaveLength(0);
 
 		await page.getByLabel('Name this device').fill('Second device');
-		await page.getByRole('button', { name: 'Unlock with this device' }).click();
+		await page
+			.getByRole('button', { name: "Unlock with this device's PIN, fingerprint or face" })
+			.click();
 		await expect(page.getByText('Device added.')).toBeVisible();
 		await expect(page.getByTestId('passkey')).toHaveCount(2);
 		await expect(page.getByTestId('passkey').nth(1).getByLabel('Name')).toHaveValue(
@@ -226,7 +229,7 @@ test.describe('TSK-D7D015 passkey sign-in, and adding a second passkey', () => {
 		const none = await newDevice(browser, baseURL!, []);
 		await none.page.goto('/signin');
 		await none.page.waitForLoadState('networkidle');
-		await expect(none.page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+		await expect(none.page.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
 		await expect(
 			none.page.getByRole('button', { name: "Use this device's PIN, fingerprint or face" })
 		).toHaveCount(0);
@@ -234,7 +237,9 @@ test.describe('TSK-D7D015 passkey sign-in, and adding a second passkey', () => {
 
 		// Add one back (the confirmation is still fresh), so the rest of the run still has a device.
 		await page.getByLabel('Name this device').fill('Laptop again');
-		await page.getByRole('button', { name: 'Unlock with this device' }).click();
+		await page
+			.getByRole('button', { name: "Unlock with this device's PIN, fingerprint or face" })
+			.click();
 		await expect(page.getByText('Device added.')).toBeVisible();
 		await expect(page.getByTestId('passkey')).toHaveCount(1);
 		const back = await newDevice(browser, baseURL!, []);
@@ -532,19 +537,18 @@ test.describe('TSK-EF5663 without a session every route but sign-in goes to sign
 		expect(response.status()).toBe(303);
 	});
 
-	test('the browser lands on the sign-in page, which asks for the password', async ({ page }) => {
+	test('the browser lands on the sign-in page, which starts with the email', async ({ page }) => {
 		await page.goto('/settings/security');
 		await expect(page).toHaveURL(/\/signin\?next=%2Fsettings%2Fsecurity$/);
-		await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+		await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
 	});
 
 	test('a hostile next parameter cannot leave the site', async ({ page }) => {
 		await page.goto('/signin?next=//evil.example/steal');
-		await page.getByText('Use a recovery code').click();
-		// Both forms (password and recovery code) carry it.
+		// The email step carries it.
 		const nexts = page.locator('input[name="next"]');
-		await expect(nexts).toHaveCount(2);
+		await expect(nexts).toHaveCount(1);
 		for (const next of await nexts.all()) await expect(next).toHaveValue('/');
 	});
 

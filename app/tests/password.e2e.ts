@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from './support/test.ts';
 import {
 	expectSignedOut,
 	NEW_PASSWORD,
+	openPasswordStep,
 	OWNER_PASSWORD,
 	PASSWORD_PROJECT_HEADERS,
 	readOwner,
@@ -113,7 +114,7 @@ test.describe('TSK-E31665 a recovery-code sign-in leads to setting a new passwor
 		// so it may skip the old password. A server that forgets the window is covered by the unit
 		// tests; here we check what the page says to a session in the window.
 		const { context, page } = await freshPage(browser, baseURL!);
-		await page.goto('/signin');
+		await openPasswordStep(page);
 		await page.getByText('Use a recovery code').click();
 		await page.getByLabel('Recovery code').fill(readOwner().recoveryCodes[SPARE_CODE]);
 		await page.getByRole('button', { name: 'Sign in with recovery code' }).click();
@@ -143,7 +144,7 @@ test.describe('TSK-E31665 a recovery-code sign-in leads to setting a new passwor
 
 		// The forgotten-password path: a new code, a new password, no old one asked for.
 		const lost = await freshPage(browser, baseURL!);
-		await lost.page.goto('/signin');
+		await openPasswordStep(lost.page);
 		await lost.page.getByText('Use a recovery code').click();
 		await lost.page.getByLabel('Recovery code').fill(codes[0]);
 		await lost.page.getByRole('button', { name: 'Sign in with recovery code' }).click();

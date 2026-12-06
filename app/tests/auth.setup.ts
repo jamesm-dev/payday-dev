@@ -41,14 +41,17 @@ setup(
 
 		await page.goto('/signin');
 		await page.waitForLoadState('networkidle'); // the form enhances itself once the page has hydrated
+		// The one door starts with the email, even on an empty site; the setup code comes with the new password.
+		await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0);
+		// The first account gives an email too: every account has one (2026-11-16).
+		await page.getByLabel('Email', { exact: true }).fill(OWNER_EMAIL);
+		await page.getByRole('button', { name: 'Continue', exact: true }).click();
 		const create = page.getByRole('button', { name: 'Create your password' });
 		await expect(create).toBeVisible();
 		await expect(page.getByRole('button', { name: /PIN, fingerprint or face/ })).toHaveCount(0);
 
 		const password = page.getByLabel('New password', { exact: true });
 		const again = page.getByLabel('Type it again');
-		// The first account gives an email too: every account has one (2026-11-16).
-		await page.getByLabel('Email', { exact: true }).fill(OWNER_EMAIL);
 		await password.fill(OWNER_PASSWORD);
 		await again.fill(OWNER_PASSWORD);
 
@@ -88,7 +91,7 @@ setup(
 		expect(firstCodes).toHaveLength(10);
 
 		// Then the optional step: this device's PIN, fingerprint or face.
-		await page.getByRole('button', { name: "I've saved these" }).click();
+		await page.getByRole('link', { name: "I've saved these" }).click();
 		await expect(
 			page.getByRole('heading', { name: 'Unlock faster on this device?' })
 		).toBeVisible();

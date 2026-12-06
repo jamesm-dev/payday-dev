@@ -12,7 +12,9 @@ import { sha256Hex } from './tokens.ts';
  *
  * Nothing here says whether an email has an account: an email nobody owns and one that is not an
  * address at all both come back as no owner, and the caller checks the password against a dummy
- * hash, the same work as for a real person.
+ * hash, the same work as for a real person. The one place that DOES say is the email step of
+ * /signin, which looks the email up once, under its own limit (emailCheck.ts, ADR-0030); the
+ * password step must never become a second way to check.
  */
 
 export type SignInIdentity = {

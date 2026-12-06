@@ -782,6 +782,7 @@ describe('TSK-55c7a4 the sign-in page never offers a blank email', () => {
 		const visit = () =>
 			signinLoad({
 				locals: { ownerId: null },
+				cookies: cookieJar().cookies,
 				url: new URL('http://localhost/signin'),
 				request: new Request('http://localhost/signin'),
 				setHeaders: () => {}

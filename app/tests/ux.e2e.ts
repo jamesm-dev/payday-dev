@@ -204,7 +204,7 @@ test.describe('sign-in, settings and security layout', () => {
 		await page.goto('/settings/security');
 		const input = (await page.getByLabel('Name this device').boundingBox())!;
 		const button = (await page
-			.getByRole('button', { name: 'Unlock with this device' })
+			.getByRole('button', { name: "Unlock with this device's PIN, fingerprint or face" })
 			.boundingBox())!;
 		if (isPhone(page)) {
 			expect(button.y).toBeGreaterThanOrEqual(input.y + input.height);

@@ -2,8 +2,9 @@
 	import '#lib/styles/controls.css';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { onMount, untrack } from 'svelte';
-	import { enhance } from '$app/forms';
+	import { applyAction, enhance } from '$app/forms';
 	import RecoveryCodes from '#lib/auth/RecoveryCodes.svelte';
+	import RecoveryCodesDownload from '#lib/auth/RecoveryCodesDownload.svelte';
 	import BrandMark from '#lib/brand/BrandMark.svelte';
 	import { createPasskey, PasskeyError, signInWithPasskey } from '#lib/auth/passkey-client.ts';
 	import { resolve } from '$app/paths';
@@ -21,27 +22,32 @@
 	const url = publicUrl('/signin');
 
 	let busy = $state(false);
-	// Which of the two sign-in forms is waiting for the server.
-	let pending = $state<'password' | 'recovery' | null>(null);
+	// Which of the forms is waiting for the server.
+	type Pending = 'email' | 'password' | 'recovery' | 'signup' | 'forget';
+	let pending = $state<Pending | null>(null);
 	/**
 	 * Posts without a page load. A failure updates `form` and keeps what was typed. Signed in, the
 	 * owner goes on with a full load that REPLACES this page in the history, so Back never returns to
 	 * the sign-in form (and the new session is read fresh by every page).
 	 */
-	const submitting = (which: 'password' | 'recovery') => () => {
+	type ActionResult = Parameters<typeof applyAction>[0];
+	const submitting = (which: Pending) => () => {
 		pending = which;
 		return async ({
 			result,
 			update
 		}: {
-			result: { type: string; location?: string };
+			result: ActionResult;
 			update: (options?: { reset?: boolean }) => Promise<void>;
 		}) => {
 			if (result.type === 'redirect' && result.location) {
 				goOn(result.location);
 				return;
 			}
-			await update({ reset: false });
+			// The email step and the pencil only answer with what to show next: nothing on the server changed,
+			// so there is nothing to load again.
+			if (result.type === 'success') await applyAction(result);
+			else await update({ reset: false });
 			pending = null;
 		};
 	};
@@ -66,7 +72,7 @@
 		editedKey = errorKey;
 	};
 
-	const formMessage = (which: 'register' | 'password' | 'recovery') =>
+	const formMessage = (which: 'email' | 'signup' | 'register' | 'password' | 'recovery') =>
 		current && 'which' in current && current.which === which && 'message' in current
 			? current.message
 			: '';
@@ -81,9 +87,47 @@
 		return `${form ? formKeys.get(form) : 0}-${problemKey}`;
 	});
 	const errorMessage = $derived(
-		problem || formMessage('register') || formMessage('password') || formMessage('recovery') || null
+		problem ||
+			formMessage('email') ||
+			formMessage('signup') ||
+			formMessage('register') ||
+			formMessage('password') ||
+			formMessage('recovery') ||
+			null
 	);
 	type Field = 'setupCode' | 'email' | 'password' | 'code';
+	// Where the visitor is (ADR-0030). It follows the last answer of the server, so it survives the owner
+	// editing a field (which only dismisses the error), and without JavaScript it is the page that came
+	// back. With no answer yet: a device that remembers an email opens at its password.
+	type Step = 'email' | 'password' | 'new';
+	const answeredStep = $derived.by((): Step | null => {
+		if (!form || !('which' in form)) return null;
+		const hasEmail = 'email' in form && Boolean(form.email);
+		switch (form.which) {
+			case 'forget':
+			case 'email':
+				return ('step' in form && form.step) || 'email';
+			case 'password':
+			case 'recovery':
+				return hasEmail ? 'password' : 'email';
+			case 'signup':
+				// Taken: the account exists after all, so go on to its password. Full: say so at the email step.
+				if ('reason' in form && form.reason === 'taken') return 'password';
+				if ('reason' in form && form.reason === 'full') return 'email';
+				return 'new';
+			case 'register':
+				return 'new';
+		}
+		return null;
+	});
+	// While SvelteKit applies an answer, `form` is briefly empty. Going back to the first step for that
+	// instant would rebuild the form under the person's hands and drop what they typed, so the last
+	// answered step is kept until the next answer.
+	let lastStep = $state<Step | null>(null);
+	$effect.pre(() => {
+		if (answeredStep) lastStep = answeredStep;
+	});
+	const step = $derived<Step>(answeredStep ?? lastStep ?? (data.remembered ? 'password' : 'email'));
 	// The one input an error belongs to is marked invalid until the owner edits it.
 	const errorField = $derived<Field | 'none'>(
 		problem ? 'none' : (current && 'field' in current && current.field) || 'none'
@@ -94,6 +138,19 @@
 	const describedBy = (field: Field) => (invalid(field) ? 'signin-error' : undefined);
 	// What was typed in the email box, sent back by a failed post so the page without JavaScript keeps it.
 	const typedEmail = $derived(form && 'email' in form && form.email ? String(form.email) : '');
+	// The email the password and new-password steps are for: what the server answered, else what this device remembers.
+	// The email box of the email step, so the pencil can put the cursor in it.
+	let emailBox = $state<HTMLInputElement | null>(null);
+	$effect(() => {
+		if (changing && emailBox) emailBox.focus();
+	});
+	let lastEmail = $state('');
+	$effect.pre(() => {
+		if (typedEmail) lastEmail = typedEmail;
+	});
+	const email = $derived(typedEmail || lastEmail || data.remembered || '');
+	// Just sent back from the pencil: the email stays in the box, unlocked, and takes the cursor.
+	const changing = $derived(Boolean(form && 'which' in form && form.which === 'forget'));
 	// Where a failed post sent the owner on to survives the reload that action URLs cause.
 	const next = $derived((form && 'next' in form && form.next) || data.next);
 	/*
@@ -182,6 +239,42 @@
 	<meta property="og:image" content={publicUrl('/icon-512.png')} />
 </svelte:head>
 
+{#snippet lockedEmail()}
+	<!--
+		The email, locked: read-only (so it is still sent, and a password manager still sees the username)
+		with a pencil inside it. The pencil is a real submit button for its own small form (signin-forget,
+		below), attached with the form attribute, so it works without JavaScript. It must NOT belong to the
+		password or new-password form: Enter in a password box presses that form's FIRST submit button.
+	-->
+	<div class="field">
+		<label for="signin-email">Email</label>
+		<div class="locked">
+			<input
+				id="signin-email"
+				name="email"
+				type="email"
+				autocomplete="username"
+				aria-describedby={describedBy('email')}
+				aria-invalid={invalid('email')}
+				value={email}
+				readonly
+			/>
+			<button
+				class="change"
+				type="submit"
+				form="signin-forget"
+				aria-label="Change email"
+				disabled={pending !== null}
+			>
+				<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+					<path d="M4 20h4L19 9l-4-4L4 16z" />
+					<path d="M13.5 6.5l4 4" />
+				</svg>
+			</button>
+		</div>
+	</div>
+{/snippet}
+
 <main class="page signin">
 	{#if recoveryCodes && offering}
 		<h1>Unlock faster on this device?</h1>
@@ -206,14 +299,29 @@
 		</p>
 	{:else if recoveryCodes}
 		<h1>Save your recovery codes</h1>
-		<p>If you forget your password, these are the only way back in. Each one works once.</p>
+		<p>
+			If you forget your password, these codes are the only way back in. Payday cannot reset a
+			password by email. Each code works once.
+		</p>
 		<p>
 			<strong>This is the only time they are shown.</strong> Write them down or store them somewhere safe.
 		</p>
 		<RecoveryCodes codes={recoveryCodes} />
-		<button class="btn wide" type="button" onclick={() => (offering = true)}>
+		<!-- A link to where the account goes next, so it works without JavaScript too. With JavaScript it opens the device offer first. -->
+		<!-- eslint-disable svelte/no-navigation-without-resolve -- next went through safeNext on the server -->
+		<a
+			class="btn wide"
+			href={next}
+			data-sveltekit-reload
+			onclick={(event) => {
+				event.preventDefault();
+				offering = true;
+			}}
+		>
 			I've saved these
-		</button>
+		</a>
+		<!-- eslint-enable svelte/no-navigation-without-resolve -->
+		<RecoveryCodesDownload codes={recoveryCodes} />
 	{:else}
 		<h1 class="brand"><BrandMark /> Payday</h1>
 		<TypedTagline
@@ -223,60 +331,108 @@
 		/>
 		<Unsent />
 
-		{#if data.registrationOpen}
+		{#if step === 'email'}
 			<p>
-				Enter your email and choose the password that unlocks Payday. You do this once: after this,
-				this first account is yours.
+				{#if data.registrationOpen}
+					Enter your email to start. You do this once: after this, this first account is yours.
+				{:else}
+					Enter your email to sign in or to create a free account.
+				{/if}
 			</p>
-			<form
-				method="POST"
-				action="?/register"
-				use:enhance={() => {
-					busy = true;
-					return async ({ result, update }) => {
-						busy = false;
-						const codes =
-							result.type === 'success' ? (result.data as { recoveryCodes?: string[] }) : null;
-						if (codes?.recoveryCodes) enhancedCodes = codes.recoveryCodes;
-						else await update({ reset: false });
-					};
-				}}
-			>
+			<form method="POST" action="?/email" use:enhance={submitting('email')}>
+				<input type="hidden" name="next" value={next} />
 				<label class="field">
 					<span>Email</span>
+					<!-- svelte-ignore a11y_autofocus -->
 					<input
 						name="email"
 						type="email"
 						inputmode="email"
 						autocomplete="username"
-						aria-describedby={['register-email-hint', describedBy('email')]
-							.filter(Boolean)
-							.join(' ')}
+						aria-describedby={describedBy('email')}
 						aria-invalid={invalid('email')}
 						oninput={dismiss}
+						bind:this={emailBox}
 						defaultValue={typedEmail}
+						spellcheck="false"
+						autocapitalize="off"
+						autofocus={changing || undefined}
+						required
+					/>
+				</label>
+				<button class="btn wide" type="submit" disabled={pending !== null}>
+					{pending === 'email' ? 'Checking…' : 'Continue'}
+				</button>
+			</form>
+		{:else if step === 'password'}
+			<form method="POST" action="?/password" use:enhance={submitting('password')}>
+				<input type="hidden" name="next" value={next} />
+				{@render lockedEmail()}
+				<label class="field">
+					<span>Password</span>
+					<input
+						name="password"
+						type="password"
+						autocomplete="current-password"
+						aria-describedby={describedBy('password')}
+						aria-invalid={invalid('password')}
+						oninput={dismiss}
 						spellcheck="false"
 						autocapitalize="off"
 						required
 					/>
 				</label>
-				<p class="muted hint-line" id="register-email-hint">
-					You sign in with it. Payday sends nothing to it.
-				</p>
-				{#if data.needsSetupCode}
-					<label class="field">
-						<span>Setup code</span>
-						<input
-							name="setupCode"
-							type="password"
-							aria-describedby={describedBy('setupCode')}
-							aria-invalid={invalid('setupCode')}
-							oninput={dismiss}
-							autocomplete="off"
-							spellcheck="false"
-							autocapitalize="off"
-						/>
-					</label>
+				<button class="btn wide" type="submit" disabled={pending !== null}>
+					{pending === 'password' ? 'Signing in…' : 'Sign in'}
+				</button>
+			</form>
+		{:else}
+			<p>
+				{#if data.registrationOpen}
+					Choose the password that unlocks Payday. You do this once: after this, this first account
+					is yours.
+				{:else}
+					There is no account with this email yet. Choose a password to make a free one. Payday does
+					not check or email this address.
+				{/if}
+			</p>
+			<form
+				method="POST"
+				action={data.registrationOpen ? '?/register' : '?/signup'}
+				use:enhance={() => {
+					pending = 'signup';
+					return async ({ result, update }) => {
+						pending = null;
+						const codes =
+							result.type === 'success' ? (result.data as { recoveryCodes?: string[] }) : null;
+						if (codes?.recoveryCodes) enhancedCodes = codes.recoveryCodes;
+						// The pencil answers with what to show next only: nothing to load again.
+						else if (result.type === 'success') await applyAction(result);
+						else await update({ reset: false });
+					};
+				}}
+			>
+				<input type="hidden" name="next" value={next} />
+				{@render lockedEmail()}
+				{#if data.registrationOpen}
+					<p class="muted hint-line" id="register-email-hint">
+						You sign in with it. Payday sends nothing to it.
+					</p>
+					{#if data.needsSetupCode}
+						<label class="field">
+							<span>Setup code</span>
+							<input
+								name="setupCode"
+								type="password"
+								aria-describedby={describedBy('setupCode')}
+								aria-invalid={invalid('setupCode')}
+								oninput={dismiss}
+								autocomplete="off"
+								spellcheck="false"
+								autocapitalize="off"
+							/>
+						</label>
+					{/if}
 				{/if}
 				<label class="field">
 					<span>New password</span>
@@ -311,46 +467,25 @@
 						required
 					/>
 				</label>
-				<button class="btn wide" type="submit" disabled={busy}>Create your password</button>
-			</form>
-		{:else}
-			<form method="POST" action="?/password" use:enhance={submitting('password')}>
-				<input type="hidden" name="next" value={next} />
-				<label class="field">
-					<span>Email</span>
-					<input
-						name="email"
-						type="email"
-						inputmode="email"
-						autocomplete="username"
-						aria-describedby={describedBy('email')}
-						aria-invalid={invalid('email')}
-						oninput={dismiss}
-						defaultValue={typedEmail}
-						spellcheck="false"
-						autocapitalize="off"
-						required
-					/>
-				</label>
-				<label class="field">
-					<span>Password</span>
-					<input
-						name="password"
-						type="password"
-						autocomplete="current-password"
-						aria-describedby={describedBy('password')}
-						aria-invalid={invalid('password')}
-						oninput={dismiss}
-						spellcheck="false"
-						autocapitalize="off"
-						required
-					/>
-				</label>
 				<button class="btn wide" type="submit" disabled={pending !== null}>
-					{pending === 'password' ? 'Signing in…' : 'Sign in'}
+					{#if data.registrationOpen}
+						Create your password
+					{:else}
+						{pending === 'signup' ? 'Creating…' : 'Create a free account'}
+					{/if}
 				</button>
 			</form>
+		{/if}
 
+		{#if step !== 'email'}
+			<!-- The pencil's form: outside the password forms, so Enter there never presses it. -->
+			<form id="signin-forget" method="POST" action="?/forget" use:enhance={submitting('forget')}>
+				<input type="hidden" name="next" value={next} />
+				<input type="hidden" name="email" value={email} />
+			</form>
+		{/if}
+
+		{#if step !== 'new'}
 			{#if data.hasPasskey}
 				<p class="muted or">or</p>
 				<button class="btn secondary wide" type="button" onclick={signIn} disabled={busy}>
@@ -365,11 +500,14 @@
 					Continue with Google
 				</a>
 			{/if}
+		{/if}
 
+		{#if step === 'password'}
 			<details class="recovery" bind:open={recoveryOpen}>
 				<summary>Forgot your password? Use a recovery code</summary>
 				<form method="POST" action="?/recovery" use:enhance={submitting('recovery')}>
 					<input type="hidden" name="next" value={next} />
+					<input type="hidden" name="email" value={email} />
 					<label class="field">
 						<span>Recovery code</span>
 						<input
@@ -389,11 +527,6 @@
 					</button>
 				</form>
 			</details>
-			{#if data.canSignUp}
-				<p class="muted new-account">
-					New to Payday? <a href={resolve('/signin/new')}>Create a free account</a>
-				</p>
-			{/if}
 		{/if}
 	{/if}
 	<p class="legal">
@@ -466,9 +599,55 @@
 		color: var(--color-text);
 	}
 
-	.new-account {
-		margin: var(--space-6) 0 0;
-		text-align: center;
+	/* The locked email: the pencil sits inside the box, on its right, as big as a tap needs. */
+	.locked {
+		position: relative;
+	}
+
+	.locked input {
+		padding-right: var(--control-height);
+		background: var(--color-surface-2);
+		text-overflow: ellipsis;
+	}
+
+	.change {
+		position: absolute;
+		top: 0;
+		right: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: var(--control-height);
+		height: 100%;
+		min-height: var(--control-height-sm);
+		padding: 0;
+		border: 0;
+		border-radius: var(--radius-2);
+		background: transparent;
+		color: var(--color-text-muted);
+		cursor: pointer;
+	}
+
+	.change:hover:not(:disabled) {
+		color: var(--color-text);
+	}
+
+	.change:focus-visible {
+		outline: 2px solid var(--color-accent);
+		outline-offset: 2px;
+	}
+
+	.change:disabled {
+		opacity: 0.6;
+		cursor: default;
+	}
+
+	.change svg {
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 
 	.hint-line {

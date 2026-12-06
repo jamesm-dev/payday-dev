@@ -65,3 +65,15 @@ describe('TSK-c3b872 the privacy notice follows the Google switch', () => {
 		expect(on).toContain('delete your account');
 	});
 });
+
+describe('TSK-bcfec7 the privacy notice names the remembered email', () => {
+	it('says the device remembers the email after a sign-in, and how to make it forget', () => {
+		const text = html(false)
+			.replace(/<[^>]+>/g, ' ')
+			.replace(/\s+/g, ' ');
+		expect(text).toContain('remembers your email');
+		expect(text).toContain('asks only for your password');
+		expect(text).toContain('tap the pencil beside the email');
+		expect(text).toContain('one year');
+	});
+});

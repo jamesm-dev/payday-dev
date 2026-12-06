@@ -8,6 +8,7 @@ import {
 } from '#lib/server/auth/cookie.ts';
 import { failureBrake, waitForBrakes } from '#lib/server/auth/failureBrake.ts';
 import { normaliseEmail } from '#lib/server/auth/email.ts';
+import { rememberedEmail, rememberEmail } from '#lib/server/auth/rememberedEmail.ts';
 import {
 	chargeEmailChange,
 	EMAIL_CHANGE_LIMIT,
@@ -213,6 +214,12 @@ export const actions: Actions = {
 		}
 		const saved = await setOwnerEmail(db, ownerId, checked.email);
 		if (!saved.ok) return fail(400, { emailMessage: saved.message, emailField: 'email' as const });
+		// This device was remembering the old email: keep it in step, so the next sign-in page does not show
+		// an email that no longer works. Only when it was remembering one, so a device that was told to
+		// forget (the pencil) is not made to remember again.
+		if (rememberedEmail(event.cookies, event.url) !== null) {
+			rememberEmail(event.cookies, event.url, saved.email);
+		}
 		return { done: 'email' as const };
 	},
 
