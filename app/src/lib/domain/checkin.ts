@@ -8,9 +8,19 @@
  * paycheck bigger than scheduled). It is shown as it is, never clamped to zero.
  */
 import { addDays, type CalDate } from './dates.ts';
+import { ledger, type CarrySource } from './carry.ts';
 import { add, sub, sum, type Minor } from './money.ts';
 import { earlyKey, earlyPayments, markCounts } from './safeToSpend.ts';
-import { expand, type Item, type Occurrence, type Override, type PaidMark } from './schedule.ts';
+import {
+	expand,
+	type CarryAnswer,
+	type Item,
+	type ItemKind,
+	type Occurrence,
+	type Override,
+	type PaidMark,
+	type PaidPart
+} from './schedule.ts';
 
 /** The last known balance and the day it was true: the last check-in, or setup. */
 export type Base = { amount: Minor; asOf: CalDate };
@@ -47,6 +57,44 @@ export type PaidEarlyLine = {
 };
 
 /**
+ * A payment the update asks about. When parts or a carry touch it, `amount` is what is left to pay
+ * (after the parts, the carry in included): exactly the `asked` the answer is stored with. `full` is
+ * the payment's own amount, `paidSoFar` what parts paid, `carriedIn` and `carriedFrom` the unpaid
+ * amount that came from an earlier payment and the original date of the earliest (ADR-0034).
+ */
+export type AskedLine = Occurrence & {
+	full?: Minor;
+	paidSoFar?: Minor;
+	carriedIn?: Minor;
+	carriedFrom?: CalDate;
+};
+
+/** One part paid early, listed like a `PaidEarlyLine`; `occurrence.amount` is the part. */
+export type PartLine = {
+	occurrence: Occurrence;
+	partId: string;
+	paidOn: CalDate;
+	inWindow: boolean;
+	subtract: boolean;
+};
+
+/** An unpaid amount held back on a line of its own, for the update to ask about. */
+export type HeldCarry = {
+	itemId: string;
+	name: string;
+	kind: ItemKind;
+	amount: Minor;
+	/** The original date of the earliest unpaid payment it came from. */
+	carriedFrom: CalDate;
+	/**
+	 * The payment whose answer last carried it on. A later update settles the carry by answering that
+	 * payment again with the same `asked` and `paid` = the old `paid` plus what is paid now: the last
+	 * answer for a payment wins, and what is still unpaid carries on as before.
+	 */
+	source: CarrySource;
+};
+
+/**
  * Splits a payday update's payments. `asked` is `paymentsDueSince` less every payment paid early
  * and due in the window: those need no answer (paid early on or before `since`, the balance holds it,
  * so it is not subtracted again; paid inside the window, it is subtracted). `paidEarly` lists them,
@@ -69,12 +117,42 @@ export function paymentsSince(input: {
 	 */
 	todayReadAt?: string | null;
 	missed?: ReadonlySet<string>;
-}): { asked: Occurrence[]; paidEarly: PaidEarlyLine[]; subtracted: Occurrence[] } {
+	/** Parts paid early (ADR-0034); each is listed and subtracted by the rules of a whole early payment. */
+	paidParts?: readonly PaidPart[];
+	/** Answers given from Phase 14 on: what they left unpaid is asked with the next payment. */
+	carryAnswers?: readonly CarryAnswer[];
+}): {
+	asked: AskedLine[];
+	paidEarly: PaidEarlyLine[];
+	subtracted: Occurrence[];
+	/** The parts that are in this update (empty without parts). */
+	parts: PartLine[];
+	/** Unpaid amounts on a line of their own: owed alone, apart, or in a payment not asked (empty without answers). */
+	carries: HeldCarry[];
+} {
 	const { items, overrides, since, today } = input;
 	const due = paymentsDueSince(items, overrides, since, today);
+	const answers = input.carryAnswers ?? [];
+	const walk = ledger({
+		items,
+		overrides,
+		today,
+		paidParts: (input.paidParts ?? []).filter((p) => p.paidOn <= today),
+		paidMarks: input.marks,
+		carryAnswers: answers,
+		missed: input.missed
+	});
+	// A payday-update answer outranks a mark, as "did not go out" does.
+	const settled =
+		answers.length === 0
+			? input.missed
+			: new Set([
+					...(input.missed ?? []),
+					...answers.map((a) => earlyKey(a.itemId, a.originalDate))
+				]);
 	const paidEarly: PaidEarlyLine[] = [];
 	const early = new Set<string>();
-	for (const e of earlyPayments(items, overrides, input.marks ?? [], input.missed)) {
+	for (const e of earlyPayments(items, overrides, input.marks ?? [], settled)) {
 		if (e.paidOn > today) continue;
 		const inWindow = e.occurrence.date > since && e.occurrence.date <= today;
 		const afterThisRead =
@@ -82,12 +160,107 @@ export function paymentsSince(input: {
 		const subtract = markCounts(e, since, input.sinceReadAt) && !afterThisRead;
 		if (!inWindow && !subtract) continue;
 		if (inWindow) early.add(earlyKey(e.occurrence.itemId, e.occurrence.originalDate));
-		paidEarly.push({ occurrence: e.occurrence, paidOn: e.paidOn, inWindow, subtract });
+		// A whole mark pays what is left after parts (and not a carry it came before).
+		const entry = walk.entries.get(earlyKey(e.occurrence.itemId, e.occurrence.originalDate));
+		const occurrence =
+			entry && entry.markPays !== e.occurrence.amount
+				? { ...e.occurrence, amount: entry.markPays }
+				: e.occurrence;
+		paidEarly.push({ occurrence, paidOn: e.paidOn, inWindow, subtract });
 	}
+
+	const parts: PartLine[] = [];
+	for (const entry of walk.entries.values()) {
+		const o = entry.occurrence;
+		const inWindow = o.date > since && o.date <= today;
+		for (const p of entry.parts) {
+			const afterThisRead =
+				p.paidOn === today && input.todayReadAt != null && p.markedAt > input.todayReadAt;
+			const subtract = markCounts(p, since, input.sinceReadAt) && !afterThisRead;
+			if (!inWindow && !subtract) continue;
+			parts.push({
+				occurrence: { ...o, amount: p.amount },
+				partId: p.id,
+				paidOn: p.paidOn,
+				inWindow,
+				subtract
+			});
+		}
+	}
+	parts.sort(
+		(a, b) =>
+			(a.occurrence.date < b.occurrence.date
+				? -1
+				: a.occurrence.date > b.occurrence.date
+					? 1
+					: 0) || (a.paidOn < b.paidOn ? -1 : a.paidOn > b.paidOn ? 1 : 0)
+	);
+
+	// What to ask on each payment: what is left after parts, the carry in included.
+	const asked: AskedLine[] = [];
+	for (const o of due) {
+		const key = earlyKey(o.itemId, o.originalDate);
+		if (early.has(key)) continue;
+		const entry = walk.entries.get(key);
+		if (!entry || (entry.carriedIn === 0 && entry.partsTotal === 0)) {
+			asked.push(o);
+			continue;
+		}
+		// An answered payment is asked again, at what was unpaid before its answer.
+		const answeredAgain = entry.settledBy === 'answer';
+		if (entry.left === 0 && !answeredAgain) continue;
+		asked.push({
+			...o,
+			amount: answeredAgain ? entry.unpaid : entry.left,
+			full: o.amount,
+			...(entry.partsTotal > 0 ? { paidSoFar: entry.partsTotal } : {}),
+			...(entry.carriedIn > 0 && entry.carriedFrom
+				? { carriedIn: entry.carriedIn, carriedFrom: entry.carriedFrom }
+				: {})
+		});
+	}
+
+	// Unpaid amounts that are not inside an asked payment: the update asks about them on their own.
+	const askedKeys = new Set(asked.map((o) => earlyKey(o.itemId, o.originalDate)));
+	const carries: HeldCarry[] = [];
+	for (const e of walk.entries.values()) {
+		const o = e.occurrence;
+		if (!e.rests || e.carryLeft === 0 || !e.carriedFrom || !e.carrySource) continue;
+		if (askedKeys.has(earlyKey(o.itemId, o.originalDate)) && !e.carryApart) continue;
+		carries.push({
+			itemId: o.itemId,
+			name: o.name,
+			kind: o.kind,
+			amount: e.carryLeft,
+			carriedFrom: e.carriedFrom,
+			source: e.carrySource
+		});
+	}
+	for (const owed of walk.owedAlone) {
+		const kind = items.find((i) => i.id === owed.itemId)?.kind;
+		if (!kind || kind === 'income') continue;
+		carries.push({
+			itemId: owed.itemId,
+			name: owed.name,
+			kind,
+			amount: owed.amount,
+			carriedFrom: owed.from,
+			source: owed.source
+		});
+	}
+	carries.sort((a, b) =>
+		a.carriedFrom < b.carriedFrom ? -1 : a.carriedFrom > b.carriedFrom ? 1 : 0
+	);
+
 	return {
-		asked: due.filter((o) => !early.has(earlyKey(o.itemId, o.originalDate))),
+		asked,
 		paidEarly,
-		subtracted: paidEarly.filter((l) => l.subtract).map((l) => l.occurrence)
+		subtracted: [
+			...paidEarly.filter((l) => l.subtract).map((l) => l.occurrence),
+			...parts.filter((l) => l.subtract).map((l) => l.occurrence)
+		],
+		parts,
+		carries
 	};
 }
 

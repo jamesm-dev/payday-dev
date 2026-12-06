@@ -26,9 +26,10 @@
  *     against n = -ln(1 - rB/P) / ln(1 + r) and the closed-form balance after k payments.
  */
 import { addDays, calDate, dateParts, lastDayOfMonth, type CalDate } from './dates.ts';
+import { ledger } from './carry.ts';
 import { minor, type Minor } from './money.ts';
 import { earlyKey, earlyPayments } from './safeToSpend.ts';
-import { expand, type Item, type Override, type PaidMark } from './schedule.ts';
+import { expand, type Item, type Override, type PaidMark, type PaidPart } from './schedule.ts';
 
 export const LOAN_TYPES = ['credit-card', 'instalment', 'bnpl', 'informal'] as const;
 export type LoanType = (typeof LOAN_TYPES)[number];
@@ -137,7 +138,12 @@ export function paymentPlanFor(
 	 * `itemId|originalDate` of payments paid early (`earlyLoanPayments(...).keys`): the period stays,
 	 * so its interest is still charged, but its payment is already made, so it is 0 here.
 	 */
-	paidEarly?: ReadonlySet<string>
+	paidEarly?: ReadonlySet<string>,
+	/**
+	 * What parts have paid on each payment (`earlyLoanPayments(...).partsPaid`): the period keeps its
+	 * date and interest, and its payment is only what is left.
+	 */
+	partsPaid?: ReadonlyMap<string, Minor>
 ): PaymentPlan | null {
 	const item = items.find((i) => i.id === loan.scheduleItemId);
 	if (!item || item.kind === 'income') return null;
@@ -147,8 +153,13 @@ export function paymentPlanFor(
 	const actual = new Map(expand([item], mine, start, end).map((o) => [o.originalDate, o]));
 	const periods = expand([item], [], start, end).map((nominal) => {
 		const o = actual.get(nominal.originalDate);
-		const early = paidEarly?.has(earlyKey(item.id, nominal.originalDate));
-		return { date: o?.date ?? nominal.date, amount: o && !early ? o.amount : minor(0) };
+		const key = earlyKey(item.id, nominal.originalDate);
+		const early = paidEarly?.has(key);
+		const part = partsPaid?.get(key) ?? 0;
+		return {
+			date: o?.date ?? nominal.date,
+			amount: o && !early ? minor(Math.max(0, o.amount - part)) : minor(0)
+		};
 	});
 	return {
 		cadence: CADENCE_OF_RULE[item.rule.kind],
@@ -437,13 +448,32 @@ export function earlyLoanPayments(input: {
 	items: readonly Item[];
 	overrides: readonly Override[];
 	marks: readonly PaidMark[];
+	/**
+	 * Parts paid on the item's payments (ADR-0034). Each counts on its own day by the same rule as a
+	 * whole mark and is a payment of its own; `partsPaid` is what they paid on each payment, held or
+	 * not, so the rest can be assumed paid on the due date.
+	 */
+	parts?: readonly PaidPart[];
 	asOf: CalDate;
 	readAt?: string | null;
 	missed?: ReadonlySet<string>;
-}): { keys: Set<string>; payments: (EarlyLoanPayment & { key: string })[] } {
+}): {
+	keys: Set<string>;
+	payments: (EarlyLoanPayment & { key: string })[];
+	partsPaid: Map<string, Minor>;
+} {
 	const keys = new Set<string>();
 	const payments: (EarlyLoanPayment & { key: string })[] = [];
-	if (input.itemId === null) return { keys, payments };
+	const partsPaid = new Map<string, Minor>();
+	if (input.itemId === null) return { keys, payments, partsPaid };
+	const walk = ledger({
+		items: input.items,
+		overrides: input.overrides,
+		today: input.asOf,
+		paidParts: (input.parts ?? []).filter((p) => p.itemId === input.itemId),
+		paidMarks: input.marks,
+		missed: input.missed
+	});
 	for (const e of earlyPayments(input.items, input.overrides, input.marks, input.missed)) {
 		if (e.occurrence.itemId !== input.itemId) continue;
 		const key = earlyKey(e.occurrence.itemId, e.occurrence.originalDate);
@@ -454,10 +484,27 @@ export function earlyLoanPayments(input: {
 			e.paidOn > input.asOf ||
 			(e.paidOn === input.asOf && input.readAt != null && e.markedAt > input.readAt);
 		if (counts) {
-			payments.push({ date: e.paidOn, amount: e.occurrence.amount, key });
+			// A whole mark pays what the parts left.
+			payments.push({
+				date: e.paidOn,
+				amount: walk.entries.get(key)?.markPays ?? e.occurrence.amount,
+				key
+			});
 		}
 	}
-	return { keys, payments };
+	if (walk.entries.size > 0) {
+		for (const [key, entry] of walk.entries) {
+			if (entry.partsTotal > 0) partsPaid.set(key, entry.partsTotal);
+			for (const p of entry.parts) {
+				const counts =
+					p.paidOn > input.asOf ||
+					(p.paidOn === input.asOf && input.readAt != null && p.markedAt > input.readAt);
+				if (counts) payments.push({ date: p.paidOn, amount: p.amount, key });
+			}
+		}
+		payments.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+	}
+	return { keys, payments, partsPaid };
 }
 
 /**

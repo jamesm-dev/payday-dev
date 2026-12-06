@@ -45,6 +45,8 @@ export type LedgerEntry = {
 	/** What carried into this payment, and the original date of the earliest unpaid payment it came from. */
 	carriedIn: Minor;
 	carriedFrom: CalDate | null;
+	/** The answer whose carry out put the carry in here (the latest one in a chain); null without a carry. */
+	carrySource: CarrySource | null;
 	/** The parts that count, in the order they were made, and what they add up to. */
 	parts: CountedPart[];
 	partsTotal: Minor;
@@ -71,8 +73,28 @@ export type LedgerEntry = {
 	answerPaid: Minor;
 };
 
+/**
+ * The answer whose carry out made a carry: the payment it was given on, when, and what it asked and
+ * was paid. Answering that payment again, with the same `asked` and `paid` raised by what is paid
+ * now, settles the carry (the last answer for a payment wins).
+ */
+export type CarrySource = {
+	itemId: string;
+	originalDate: CalDate;
+	answeredAt: string;
+	asked: Minor;
+	paid: Minor;
+};
+
 /** An unpaid amount with no payment left to carry into: held back as still owed. */
-export type OwedAlone = { itemId: string; name: string; amount: Minor; from: CalDate };
+export type OwedAlone = {
+	itemId: string;
+	name: string;
+	amount: Minor;
+	from: CalDate;
+	/** The latest answer in the chain that carried it, so a later answer on that payment can settle it. */
+	source: CarrySource;
+};
 
 export type Ledger = {
 	/** An entry for each payment with a part, a carry in or an answer, by `carryKey`. */
@@ -217,6 +239,7 @@ export function ledger(input: LedgerInput): Ledger {
 		let from: CalDate | null = null;
 		// When the answer that made the carry was given.
 		let carryAt: string | null = null;
+		let source: CarrySource | null = null;
 		for (const o of occurrences) {
 			const key = carryKey(o.itemId, o.originalDate);
 			const ghost = ghosts.has(key);
@@ -271,6 +294,7 @@ export function ledger(input: LedgerInput): Ledger {
 					occurrence: ghost ? { ...o, amount: minor(own) } : o,
 					carriedIn: minor(carry),
 					carriedFrom: carry > 0 ? from : null,
+					carrySource: carry > 0 ? source : null,
 					parts: counted,
 					partsTotal: minor(paidParts),
 					carryLeft: minor(carryLeft),
@@ -295,6 +319,16 @@ export function ledger(input: LedgerInput): Ledger {
 								? laterOf(carryAt, answer.answeredAt)
 								: answer.answeredAt
 							: null;
+					source =
+						carryOut > 0
+							? {
+									itemId: o.itemId,
+									originalDate: o.originalDate,
+									answeredAt: answer.answeredAt,
+									asked: answer.asked,
+									paid: answer.paid
+								}
+							: null;
 					carry = carryOut;
 					continue;
 				}
@@ -304,6 +338,7 @@ export function ledger(input: LedgerInput): Ledger {
 					if (carry === 0) {
 						from = null;
 						carryAt = null;
+						source = null;
 					}
 					continue;
 				}
@@ -312,10 +347,11 @@ export function ledger(input: LedgerInput): Ledger {
 			carry = 0;
 			from = null;
 			carryAt = null;
+			source = null;
 		}
 
-		if (carry > 0 && from) {
-			out.owedAlone.push({ itemId: item.id, name: item.name, amount: minor(carry), from });
+		if (carry > 0 && from && source) {
+			out.owedAlone.push({ itemId: item.id, name: item.name, amount: minor(carry), from, source });
 		}
 	}
 	return out;

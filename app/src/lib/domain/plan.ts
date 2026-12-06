@@ -1,8 +1,18 @@
 import { addDays, dateParts, lastDayOfMonth, calDate, type CalDate } from './dates.ts';
 import { minor, splitEvenly, sub, sum, type Minor } from './money.ts';
 import { longestPaydayGap, paydays, primaryPay } from './periods.ts';
+import { ledger as walkLedger, type Ledger } from './carry.ts';
 import { earlyKey, earlyPayments } from './safeToSpend.ts';
-import { expand, type Item, type Occurrence, type Override, type PaidMark } from './schedule.ts';
+import {
+	expand,
+	type CarryAnswer,
+	type Item,
+	type ItemKind,
+	type Occurrence,
+	type Override,
+	type PaidMark,
+	type PaidPart
+} from './schedule.ts';
 
 /** How far to look for a yearly bill's due date either side of a payday. */
 const CYCLE_SEARCH_DAYS = 400;
@@ -25,7 +35,43 @@ export type SetAsideShare = {
  * date (ADR-0020): the line stays, with the day it was paid in `paidOn`, but the paycheck no longer
  * holds it back. The flag is absent otherwise.
  */
-export type CoverLine = Occurrence & { paidEarly?: true; paidOn?: CalDate };
+export type CoverLine = Occurrence & {
+	paidEarly?: true;
+	paidOn?: CalDate;
+	/**
+	 * Set when parts or a carry touch the line (ADR-0034), with the meaning they have on a reserved
+	 * line: `amount` and `left` are what is left to pay (the carry in included), `full` is the
+	 * payment's own amount, `paidSoFar` what parts paid, `carriedIn` and `carriedFrom` the unpaid
+	 * amount that came from an earlier payment and the date of the earliest.
+	 */
+	full?: Minor;
+	left?: Minor;
+	paidSoFar?: Minor;
+	carriedIn?: Minor;
+	carriedFrom?: CalDate;
+	/** A payday update already answered this payment; what it left unpaid is in the next one. */
+	answered?: true;
+};
+
+/** What `planPaychecks` reads for parts and carries: the inputs, or a walk already made. */
+export type PlanCarryInput = {
+	paidParts?: readonly PaidPart[];
+	carryAnswers?: readonly CarryAnswer[];
+	ledger?: Ledger;
+	/** The day the walk's search starts from; defaults to `from`. */
+	today?: CalDate;
+};
+
+/** An unpaid amount that no listed paycheck shows inside a payment: held back now, on its own. */
+export type OwedNow = {
+	itemId: string;
+	name: string;
+	kind: ItemKind;
+	amount: Minor;
+	carriedFrom: CalDate;
+	/** True when a whole mark made before the answer paid the payment itself, not this carry. */
+	apart: boolean;
+};
 
 export type Paycheck = {
 	payday: CalDate;
@@ -139,7 +185,9 @@ export function planPaychecks(
 	from: CalDate,
 	count: number,
 	/** The paid marks standing now; one made before its due date is an early payment (ADR-0020). */
-	paidMarks: readonly PaidMark[] = []
+	paidMarks: readonly PaidMark[] = [],
+	/** Parts paid early and payday-update answers (ADR-0034): see `PlanCarryInput`. */
+	carry: PlanCarryInput = {}
 ): Paycheck[] {
 	if (!Number.isInteger(count) || count < 1) return [];
 	const horizon = addDays(from, (count + 1) * longestPaydayGap(items) + SLACK_DAYS);
@@ -147,7 +195,25 @@ export function planPaychecks(
 
 	const pays = expand(primaryPay(items), overrides, from, horizon);
 
-	const early = earlyPayments(items, overrides, paidMarks);
+	const answers = carry.carryAnswers ?? [];
+	const walk =
+		carry.ledger ??
+		walkLedger({
+			items,
+			overrides,
+			today: carry.today ?? horizon,
+			paidParts: carry.paidParts,
+			paidMarks,
+			carryAnswers: answers
+		});
+	// A payday-update answer outranks a mark, as it does in the number.
+	const answered = new Set(answers.map((a) => earlyKey(a.itemId, a.originalDate)));
+	const early = earlyPayments(
+		items,
+		overrides,
+		paidMarks,
+		answered.size > 0 ? answered : undefined
+	);
 	const earlyKeys = new Set(
 		early.map((e) => earlyKey(e.occurrence.itemId, e.occurrence.originalDate))
 	);
@@ -159,19 +225,61 @@ export function planPaychecks(
 	for (let i = 0; i + 1 < list.length && out.length < count; i++) {
 		const payday = list[i];
 		const ends = list[i + 1];
+		const markPaid = new Map<CoverLine, Minor>();
 		const covers: CoverLine[] = expand(items, overrides, addDays(payday, 1), ends)
 			.filter((o) => o.kind !== 'income')
-			.map((o) => {
+			.map((o): CoverLine => {
 				const key = earlyKey(o.itemId, o.originalDate);
-				return earlyKeys.has(key)
-					? { ...o, paidEarly: true as const, paidOn: earlyOn.get(key) }
-					: o;
+				const entry = walk.entries.get(key);
+				if (earlyKeys.has(key)) {
+					const line: CoverLine = { ...o, paidEarly: true as const, paidOn: earlyOn.get(key) };
+					// A mark that paid the carry too says so, and counts what it paid; one made before the
+					// answer paid only the payment, and its carry is in `owedNow`.
+					if (entry && !entry.carryApart) {
+						markPaid.set(line, minor(entry.partsTotal + entry.markPays));
+						if (entry.partsTotal > 0) line.paidSoFar = entry.partsTotal;
+						if (entry.carriedIn > 0 && entry.carriedFrom) {
+							line.carriedIn = entry.carriedIn;
+							line.carriedFrom = entry.carriedFrom;
+						}
+					}
+					return line;
+				}
+				if (!entry) return o;
+				if (entry.settledBy === 'answer') {
+					return { ...o, left: minor(0), answered: true as const };
+				}
+				if (entry.carriedIn === 0 && entry.partsTotal === 0) return o;
+				const shown = {
+					full: o.amount,
+					...(entry.partsTotal > 0 ? { paidSoFar: entry.partsTotal } : {}),
+					...(entry.carriedIn > 0 && entry.carriedFrom
+						? { carriedIn: entry.carriedIn, carriedFrom: entry.carriedFrom }
+						: {})
+				};
+				if (entry.left === 0) {
+					// Parts paid it all: the line stays, paid early, no longer held back.
+					const last = entry.parts.reduce(
+						(a, p) => (p.paidOn > a ? p.paidOn : a),
+						entry.parts[0].paidOn
+					);
+					return { ...o, ...shown, left: minor(0), paidEarly: true as const, paidOn: last };
+				}
+				return { ...o, ...shown, amount: entry.left, left: entry.left };
 			});
 		const setAsides = sharesOn(items, overrides, payday, ends, earlyKeys);
 		const landing = pays.filter((o) => o.date === payday);
 		const pay = sum(landing.map((o) => o.amount));
-		const coversTotal = sum(covers.filter((o) => !o.paidEarly).map((o) => o.amount));
-		const paidEarlyTotal = sum(covers.filter((o) => o.paidEarly).map((o) => o.amount));
+		const coversTotal = sum(covers.filter((o) => !o.paidEarly && !o.answered).map((o) => o.amount));
+		const paidEarlyTotal = sum([
+			...covers
+				.filter((o) => o.paidEarly && o.left === undefined)
+				.map((o) => markPaid.get(o) ?? o.amount),
+			// A line parts paid in full counts at what the parts paid on it, a part-paid one likewise.
+			...covers
+				.filter((o) => o.paidSoFar !== undefined && !markPaid.has(o))
+				.map((o) => o.paidSoFar as Minor)
+		]);
 		const setAsideTotal = sum(setAsides.map((s) => s.share));
 		const left = sub(sub(pay, coversTotal), setAsideTotal);
 		const month = paydaysInMonthOf(items, overrides, payday);
@@ -194,4 +302,51 @@ export function planPaychecks(
 		});
 	}
 	return out;
+}
+
+/**
+ * The unpaid amounts the listed paychecks do not show inside a payment (ADR-0034): a carry with no
+ * next payment, one a whole mark made before its answer left apart, and one resting in a payment
+ * before the first payday or after the last paycheck. They are held back now (the number does), but
+ * belong to no paycheck's totals. In date order of where they came from.
+ */
+export function owedNow(
+	paychecks: readonly Paycheck[],
+	walk: Ledger,
+	items: readonly Item[] = []
+): OwedNow[] {
+	const shown = new Set<string>();
+	for (const p of paychecks) {
+		for (const c of p.covers) {
+			if (!c.paidEarly) shown.add(earlyKey(c.itemId, c.originalDate));
+		}
+	}
+	const out: OwedNow[] = [];
+	for (const e of walk.entries.values()) {
+		if (!e.rests || e.carryLeft === 0 || !e.carriedFrom) continue;
+		if (shown.has(earlyKey(e.occurrence.itemId, e.occurrence.originalDate)) && !e.carryApart)
+			continue;
+		out.push({
+			itemId: e.occurrence.itemId,
+			name: e.occurrence.name,
+			kind: e.occurrence.kind,
+			amount: e.carryLeft,
+			carriedFrom: e.carriedFrom,
+			apart: e.carryApart
+		});
+	}
+	for (const o of walk.owedAlone) {
+		const kind = items.find((i) => i.id === o.itemId)?.kind;
+		out.push({
+			itemId: o.itemId,
+			name: o.name,
+			kind: kind && kind !== 'income' ? kind : 'bill',
+			amount: o.amount,
+			carriedFrom: o.from,
+			apart: false
+		});
+	}
+	return out.sort((a, b) =>
+		a.carriedFrom < b.carriedFrom ? -1 : a.carriedFrom > b.carriedFrom ? 1 : 0
+	);
 }
