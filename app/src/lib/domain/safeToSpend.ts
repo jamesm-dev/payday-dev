@@ -1,7 +1,16 @@
 import { addDays, maxDate, type CalDate } from './dates.ts';
 import { add, neg, splitEvenly, sub, sum, minor, type Minor } from './money.ts';
 import { nextPayday, paydays, previousPayday } from './periods.ts';
-import { expand, type Item, type Occurrence, type Override, type PaidMark } from './schedule.ts';
+import { ledger, type CountedPart } from './carry.ts';
+import {
+	expand,
+	type CarryAnswer,
+	type Item,
+	type Occurrence,
+	type Override,
+	type PaidMark,
+	type PaidPart
+} from './schedule.ts';
 
 /** How far ahead and back to look for a yearly bill's next and previous due date. */
 const CYCLE_SEARCH_DAYS = 400;
@@ -82,6 +91,31 @@ export function markCounts(
 	return mark.paidOn === balanceAsOf && (readAt == null || mark.markedAt > readAt);
 }
 
+/**
+ * One part paid early, as it counts (ADR-0034): the occurrence it is on, and `amount`, which is less
+ * than was paid only when parts overshoot what is due. `countsOff` is whether it comes off the number
+ * (`markCounts`) or the balance already holds it.
+ */
+export type PartPayment = CountedPart & { occurrence: Occurrence; countsOff: boolean };
+
+/**
+ * A reserved line. A plain `Occurrence` unless a part or a carry touches it (then `amount` is what is
+ * LEFT, and the rest says how to write it: "7,500 left of 15,000", "15,000 + 7,500 unpaid from
+ * before"), or it is a carry held back on a line of its own (`carry`: `amount` is what is unpaid,
+ * `date` and `originalDate` are `carriedFrom`).
+ */
+export type Reserved = Occurrence & {
+	/** The payment's own amount, when parts or a carry change what is left. */
+	full?: Minor;
+	/** What came in from earlier payments, and the original date of the earliest of them. */
+	carriedIn?: Minor;
+	carriedFrom?: CalDate;
+	/** What parts paid early have already taken off this payment's own amount and carry. */
+	paidSoFar?: Minor;
+	/** An unpaid amount held back on its own line, not inside a payment. */
+	carry?: true;
+};
+
 export type SetAside = {
 	itemId: string;
 	name: string;
@@ -118,15 +152,20 @@ export type Shortfall = {
 export type SafeToSpend = {
 	amount: Minor;
 	nextPayday: CalDate;
-	reserved: Occurrence[];
+	reserved: Reserved[];
 	setAsides: SetAside[];
 	incomeSinceBalance: Occurrence[];
 	balanceIsStale: boolean;
 	shortfall: Shortfall | null;
 	/** Bills paid early that are no longer reserved or set aside, in date order (empty without marks). */
 	paidEarly: EarlyPayment[];
-	/** What of `paidEarly` came off the number because the balance does not hold it yet. */
+	/**
+	 * What of `paidEarly` and `partsPaid` came off the number because the balance does not hold it
+	 * yet. A whole mark on a payment with parts counts only the rest.
+	 */
 	paidEarlyOff: Minor;
+	/** Parts paid early (ADR-0034), in date order; empty without parts. */
+	partsPaid: PartPayment[];
 };
 
 export type SafeToSpendInput = {
@@ -154,6 +193,16 @@ export type SafeToSpendInput = {
 	paidMarks?: readonly PaidMark[];
 	/** When the balance was read (ISO); null or missing is before every mark. See `markCounts`. */
 	balanceReadAt?: string | null;
+	/**
+	 * Parts paid early (ADR-0034). Each comes off at once as a whole early payment does, and the rest
+	 * stays reserved for its due date. See `ledger` in carry.ts.
+	 */
+	paidParts?: readonly PaidPart[];
+	/**
+	 * Payday-update answers given from Phase 14 on. What was not paid carries into the item's next
+	 * payment, or is held back alone when there is none. Older answers stay in `outstanding`.
+	 */
+	carryAnswers?: readonly CarryAnswer[];
 };
 
 /**
@@ -166,14 +215,68 @@ export function safeToSpend(input: SafeToSpendInput): SafeToSpend {
 	const { items, overrides, balance, balanceAsOf, today, outstanding = [] } = input;
 	const spent = input.expenses ?? minor(0);
 	const missed = new Set(outstanding.map((o) => earlyKey(o.itemId, o.originalDate)));
-	const early = earlyPayments(items, overrides, input.paidMarks ?? [], missed);
+	const answers = input.carryAnswers ?? [];
+	// A payday-update answer outranks a mark, as "did not go out" does.
+	const settled =
+		answers.length === 0
+			? missed
+			: new Set([...missed, ...answers.map((a) => earlyKey(a.itemId, a.originalDate))]);
+	const early = earlyPayments(items, overrides, input.paidMarks ?? [], settled);
 	const earlyKeys = new Set(
 		early.map((e) => earlyKey(e.occurrence.itemId, e.occurrence.originalDate))
 	);
-	const earlyOff = sum(
+	const walk = ledger({
+		items,
+		overrides,
+		today,
+		paidParts: input.paidParts,
+		paidMarks: input.paidMarks,
+		carryAnswers: answers,
+		missed
+	});
+	// A whole mark pays what is left: the rest after parts and the carry in.
+	const wholeOff = sum(
 		early
 			.filter((e) => markCounts(e, balanceAsOf, input.balanceReadAt))
-			.map((e) => e.occurrence.amount)
+			.map(
+				(e) =>
+					walk.entries.get(earlyKey(e.occurrence.itemId, e.occurrence.originalDate))?.markPays ??
+					e.occurrence.amount
+			)
+	);
+	const partsPaid: PartPayment[] = [];
+	for (const entry of walk.entries.values()) {
+		for (const p of entry.parts) {
+			partsPaid.push({
+				...p,
+				occurrence: entry.occurrence,
+				countsOff: markCounts(p, balanceAsOf, input.balanceReadAt)
+			});
+		}
+	}
+	partsPaid.sort(
+		(a, b) =>
+			(a.occurrence.date < b.occurrence.date
+				? -1
+				: a.occurrence.date > b.occurrence.date
+					? 1
+					: 0) ||
+			(a.occurrence.itemId < b.occurrence.itemId
+				? -1
+				: a.occurrence.itemId > b.occurrence.itemId
+					? 1
+					: 0) ||
+			(a.markedAt < b.markedAt ? -1 : a.markedAt > b.markedAt ? 1 : 0)
+	);
+	// An answer on a payment dated after the balance: what it says was paid has not left the balance.
+	const answeredOff = sum(
+		[...walk.entries.values()]
+			.filter((e) => e.settledBy === 'answer' && e.occurrence.date > balanceAsOf)
+			.map((e) => e.answerPaid)
+	);
+	const earlyOff = add(
+		add(wholeOff, answeredOff),
+		sum(partsPaid.filter((p) => p.countsOff).map((p) => p.amount))
 	);
 
 	const next = nextPayday(items, overrides, today);
@@ -191,11 +294,64 @@ export function safeToSpend(input: SafeToSpendInput): SafeToSpend {
 		seen.add(key);
 		carried.push(o);
 	}
-	const reserved = [...carried, ...scheduled].sort(
+	// A payment a part or a carry touches is held back at what is left, with what the screen needs to
+	// say so; one nothing touches is the occurrence itself, unchanged.
+	const holdBack = (o: Occurrence): Reserved | null => {
+		const entry = walk.entries.get(earlyKey(o.itemId, o.originalDate));
+		if (!entry) return o;
+		if (entry.left === 0) return null;
+		if (entry.carriedIn === 0 && entry.partsTotal === 0) return o;
+		return {
+			...o,
+			amount: entry.left,
+			full: o.amount,
+			...(entry.carriedIn > 0 && entry.carriedFrom
+				? { carriedIn: entry.carriedIn, carriedFrom: entry.carriedFrom }
+				: {}),
+			...(entry.partsTotal > 0 ? { paidSoFar: entry.partsTotal } : {})
+		};
+	};
+	const lines: Reserved[] = [];
+	for (const o of [...carried, ...scheduled]) {
+		const line = holdBack(o);
+		if (line) lines.push(line);
+	}
+	// A carry resting in a payment outside the window (after the next payday, or on or before the
+	// balance day and unanswered) is held back now, on a line of its own.
+	const carryLine = (
+		o: { itemId: string; kind: Occurrence['kind']; name: string },
+		amount: Minor,
+		from: CalDate
+	): Reserved => ({
+		itemId: o.itemId,
+		kind: o.kind,
+		name: o.name,
+		date: from,
+		amount,
+		originalDate: from,
+		carriedFrom: from,
+		carry: true
+	});
+	for (const entry of walk.entries.values()) {
+		const o = entry.occurrence;
+		if (!entry.rests || entry.carryLeft === 0 || !entry.carriedFrom) continue;
+		if (o.date >= afterBalance && o.date <= next && !entry.carryApart) continue;
+		if (missed.has(earlyKey(o.itemId, o.originalDate))) continue;
+		lines.push(carryLine(o, entry.carryLeft, entry.carriedFrom));
+	}
+	for (const owed of walk.owedAlone) {
+		const item = items.find((i) => i.id === owed.itemId);
+		if (item)
+			lines.push(
+				carryLine({ itemId: item.id, kind: item.kind, name: item.name }, owed.amount, owed.from)
+			);
+	}
+	const reserved = lines.sort(
 		(a, b) =>
 			(a.date < b.date ? -1 : a.date > b.date ? 1 : 0) ||
 			(a.itemId < b.itemId ? -1 : a.itemId > b.itemId ? 1 : 0) ||
-			(a.originalDate < b.originalDate ? -1 : a.originalDate > b.originalDate ? 1 : 0)
+			(a.originalDate < b.originalDate ? -1 : a.originalDate > b.originalDate ? 1 : 0) ||
+			(a.carry === b.carry ? 0 : a.carry ? -1 : 1)
 	);
 	const incomeSinceBalance = expand(items, overrides, afterBalance, today).filter(
 		(o) => o.kind === 'income'
@@ -222,12 +378,15 @@ export function safeToSpend(input: SafeToSpendInput): SafeToSpend {
 
 		const cyclePaydays = paydays(items, overrides, cycleStart, addDays(due.date, -1));
 		const shares = cyclePaydays.length > 0 ? splitEvenly(due.amount, cyclePaydays.length) : [];
-		const held = sum(shares.filter((_, i) => cyclePaydays[i] <= today));
+		const shareSoFar = sum(shares.filter((_, i) => cyclePaydays[i] <= today));
+		// Parts toward the bill's own amount use the money already set aside first.
+		const entry = walk.entries.get(earlyKey(due.itemId, due.originalDate));
+		const partsOnOwn = entry ? Math.max(0, entry.partsTotal - entry.carriedIn) : 0;
 
 		setAsides.push({
 			itemId: item.id,
 			name: item.name,
-			held,
+			held: minor(Math.max(0, shareSoFar - partsOnOwn)),
 			dueDate: due.date,
 			amount: due.amount
 		});
@@ -237,9 +396,9 @@ export function safeToSpend(input: SafeToSpendInput): SafeToSpend {
 	const previousPay = previousPayday(items, overrides, today);
 	const balanceIsStale = previousPay !== null && balanceAsOf < previousPay;
 
-	const held = sum(setAsides.map((s) => s.held));
+	const heldBack = sum(setAsides.map((s) => s.held));
 	const available = sub(
-		sub(sub(add(balance, sum(incomeSinceBalance.map((o) => o.amount))), held), spent),
+		sub(sub(add(balance, sum(incomeSinceBalance.map((o) => o.amount))), heldBack), spent),
 		earlyOff
 	);
 	const amount = sub(available, sum(reserved.map((o) => o.amount)));
@@ -260,9 +419,9 @@ export function safeToSpend(input: SafeToSpendInput): SafeToSpend {
 		if (uncovered.length > 0) cause = 'due';
 		else if (gone > 0 && available + gone >= 0) cause = main;
 		else if (gone > 0) {
-			if (held === 0) cause = main;
+			if (heldBack === 0) cause = main;
 			else cause = main === 'early' ? 'earlyHeld' : 'both';
-		} else cause = held > 0 ? 'held' : 'balance';
+		} else cause = heldBack > 0 ? 'held' : 'balance';
 		shortfall = { short: neg(amount), available, uncovered, cause };
 	}
 
@@ -275,6 +434,7 @@ export function safeToSpend(input: SafeToSpendInput): SafeToSpend {
 		balanceIsStale,
 		shortfall,
 		paidEarly: early,
-		paidEarlyOff: earlyOff
+		paidEarlyOff: earlyOff,
+		partsPaid
 	};
 }

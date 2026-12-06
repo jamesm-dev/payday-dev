@@ -52,6 +52,39 @@ export type PaidMark = {
 	markedAt: string;
 };
 
+/**
+ * One part of a payment paid early (ADR-0034): several may stand on one occurrence. `paidOn` and
+ * `markedAt` mean what they do on a `PaidMark`. A whole `PaidMark` on the same occurrence now means
+ * "the rest is paid".
+ */
+export type PaidPart = {
+	id: string;
+	itemId: string;
+	originalDate: CalDate;
+	amount: Minor;
+	paidOn: CalDate;
+	markedAt: string;
+};
+
+/**
+ * A payday-update answer given from Phase 14 on (the database flag `carries`), as the engine reads
+ * it. `asked` is what the payday update showed as left to pay on that payment (after any early
+ * parts, including any carry in), and `paid` is resolved from it: "paid" is `asked`, "paid part" the
+ * part, "not paid" 0. The server must store exactly that. Answers
+ * given before Phase 14 are not carry answers: they reach the engine as `outstanding` and never carry.
+ */
+export type CarryAnswer = {
+	itemId: string;
+	originalDate: CalDate;
+	asked: Minor;
+	paid: Minor;
+	/**
+	 * When the payday update was completed (ISO). A whole mark or part made earlier was aimed at the
+	 * payment's own amount, not at this carry. Compared as instants (`Date.parse`), never as strings.
+	 */
+	answeredAt: string;
+};
+
 /** Changes one occurrence, named by the date the rule gave it, without touching the rule. */
 export type Override =
 	| { itemId: string; originalDate: CalDate; action: 'skip' }
