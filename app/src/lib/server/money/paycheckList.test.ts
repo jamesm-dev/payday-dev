@@ -94,11 +94,11 @@ describe('TSK-AFD0D0 a bill can be given a group and marked optional', () => {
 	it('reads the form: a tidy group or none, and optional only when ticked', () => {
 		expect(checkLabels({ group: '  GCash   Loans ', optional: 'yes' })).toEqual({
 			ok: true,
-			value: { group: 'GCash Loans', optional: true }
+			value: { group: 'GCash Loans', optional: true, tags: [] }
 		});
 		expect(checkLabels({ group: '   ' })).toEqual({
 			ok: true,
-			value: { group: null, optional: false }
+			value: { group: null, optional: false, tags: [] }
 		});
 		expect(checkLabels({ group: 'x', optional: 'on' })).toMatchObject({
 			value: { optional: false }

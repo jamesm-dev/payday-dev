@@ -10,10 +10,12 @@ import {
 } from '#lib/server/money/expenses.ts';
 import { readForm, requireOwner } from '#lib/server/money/request.ts';
 import { getOwner, ownerToday } from '#lib/server/money/store.ts';
+import { TagRefused, expenseTagNames, listTags } from '#lib/server/money/tags.ts';
 import { checkExpense } from '#lib/server/money/validate.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-export const csr = false;
+// The script is sent for the tag field's pills and the date field's calendar; with it off, the form
+// works the same (tags typed with commas, the phone's own date picker).
 
 /** Whole units with exactly two decimals, from integer minor units, for refilling an input. */
 const toDecimal = (n: number) => `${Math.floor(n / 100)}.${String(n % 100).padStart(2, '0')}`;
@@ -36,10 +38,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		// A newer balance may already include it, and then it no longer lowers the number (ADR-0012).
 		counting: await expenseCounts(db, ownerId, record),
 		today: ownerToday(owner, new Date()) as string,
+		tags: (await listTags(db, ownerId)).map((t) => t.name),
 		values: {
 			amount: toDecimal(record.amount),
 			note: record.note ?? '',
-			date: record.spentOn as string
+			date: record.spentOn as string,
+			tags: ((await expenseTagNames(db, ownerId, [record.id])).get(record.id) ?? []).join(', ')
 		}
 	};
 };
@@ -54,12 +58,18 @@ export const actions: Actions = {
 		const values = {
 			amount: String(form.amount ?? ''),
 			note: String(form.note ?? ''),
-			date: String(form.date ?? '')
+			date: String(form.date ?? ''),
+			tags: String(form.tags ?? '')
 		};
 		const now = new Date();
 		const checked = checkExpense(form, ownerToday(await getOwner(db, ownerId), now));
 		if (!checked.ok) return fail(400, { values, problems: checked.problems });
-		await updateExpense(db, ownerId, id, checked.value, now);
+		try {
+			await updateExpense(db, ownerId, id, checked.value, now);
+		} catch (e) {
+			if (!(e instanceof TagRefused)) throw e;
+			return fail(400, { values, problems: { tags: e.message } as Record<string, string> });
+		}
 		setFlash(cookies, 'expense-changed');
 		redirect(303, '/');
 	},

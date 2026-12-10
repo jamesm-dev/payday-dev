@@ -2,6 +2,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { lockOwner } from '#lib/server/db/lock.ts';
 import type { Db } from '#lib/server/db/open.ts';
 import { owner, passkey } from '#lib/server/db/schema.ts';
+import { insertStarterTags } from '#lib/server/money/tags.ts';
 import { insertRecoveryCodes } from './recovery.ts';
 import { sessionExists } from './session.ts';
 
@@ -63,7 +64,7 @@ async function insertPasskey(db: Db, ownerId: number, p: NewPasskey, now: Date) 
 
 /**
  * Creates an owner with their password hash (and an email, when they have one) and issues their
- * recovery codes. The caller owns the transaction and the lock that decides whether the door is
+ * recovery codes, and gives them the starter tags. The caller owns the transaction and the lock that decides whether the door is
  * open: the first registration (below) and sign-up (signUp.ts) each take their own.
  * The id comes from the table's counter, never from the caller.
  * A Google account has no password: it passes a null hash AND its Google account id. A null hash
@@ -84,6 +85,8 @@ export async function insertOwner(
 		.values({ passwordHash, email, googleSub, createdAt: now.toISOString() })
 		.returning({ id: owner.id });
 	const ownerId = created!.id;
+	// Every person starts with the starter tags, as rows of their own (ADR-0031).
+	await insertStarterTags(db, ownerId);
 	return { ownerId, recoveryCodes: await insertRecoveryCodes(db, ownerId, now) };
 }
 

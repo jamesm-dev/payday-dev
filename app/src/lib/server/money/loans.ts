@@ -19,7 +19,7 @@ import { expand, type Occurrence } from '#lib/domain/schedule.ts';
 import { addDays } from '#lib/domain/dates.ts';
 import { lockOwner } from '#lib/server/db/lock.ts';
 import type { Db } from '#lib/server/db/open.ts';
-import { checkIn, loan, loanBalance } from '#lib/server/db/schema.ts';
+import { account, checkIn, loan, loanBalance, scheduleItem } from '#lib/server/db/schema.ts';
 import { occurrenceKey, type PaymentChoice } from './checkinForm.ts';
 import type { LoanFields } from './loanForm.ts';
 import { getItem, listCarryAnswers, listPaidParts, standingPaidMarks, type Plan } from './store.ts';
@@ -105,7 +105,29 @@ async function checkLink(
 	}
 }
 
-/** Adds a loan and its first balance. Linking an item changes nothing about the item. */
+/**
+ * A bill linked to a loan becomes a loan payment (ADR-0036): it is listed under Loan payments and
+ * counts as Loans. Its amount, dates, group and tags stay, and the number does not move: set-asides
+ * hold for loan payments as for bills. A loan payment stays one; unlinking changes nothing.
+ */
+async function makeLoanPayment(db: Db, ownerId: number, itemId: number | null): Promise<void> {
+	if (itemId === null) return;
+	await db
+		.update(scheduleItem)
+		.set({ kind: 'loan-payment', updatedAt: new Date().toISOString() })
+		.where(
+			and(
+				eq(scheduleItem.id, itemId),
+				eq(scheduleItem.kind, 'bill'),
+				inArray(
+					scheduleItem.accountId,
+					db.select({ id: account.id }).from(account).where(eq(account.ownerId, ownerId))
+				)
+			)
+		);
+}
+
+/** Adds a loan and its first balance. A bill it is linked to becomes a loan payment. */
 export async function createLoan(
 	db: Db,
 	ownerId: number,
@@ -116,6 +138,7 @@ export async function createLoan(
 		// The owner lock makes the link check and the insert one step: two loans cannot both claim an item.
 		await lockOwner(tx, ownerId);
 		await checkLink(tx, ownerId, fields.scheduleItemId);
+		await makeLoanPayment(tx, ownerId, fields.scheduleItemId);
 		const [row] = await tx
 			.insert(loan)
 			.values({
@@ -144,7 +167,7 @@ export async function createLoan(
 
 /**
  * Replaces a loan's fields. The balance is dated today, and recorded, only when it changed. The kind
- * cannot change: a card and a plan keep different fields.
+ * cannot change: a card and a plan keep different fields. A bill newly linked becomes a loan payment.
  */
 export async function updateLoan(
 	db: Db,
@@ -160,6 +183,7 @@ export async function updateLoan(
 		if (!existing || existing.closedAt !== null) return false;
 		if (existing.type !== fields.type) throw new LoanError('A loan cannot change kind.');
 		await checkLink(tx, ownerId, fields.scheduleItemId, id);
+		await makeLoanPayment(tx, ownerId, fields.scheduleItemId);
 		const changed = existing.balance !== fields.balance;
 		await tx
 			.update(loan)

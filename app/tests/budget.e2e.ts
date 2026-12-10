@@ -26,7 +26,9 @@ test.describe('TSK-79C0D4 the performance budget is measured', () => {
 			type: 'home-js-gzip-bytes',
 			description: `${total} bytes across ${scripts.size} scripts`
 		});
-		console.log(`home screen JS: ${(total / 1024).toFixed(1)} KB gzipped, ${scripts.size} files`);
+		console.log(
+			`home screen JS: ${(total / 1024).toFixed(1)} KB gzipped (${total} of ${HOME_JS_GZIP_BUDGET} bytes), ${scripts.size} files`
+		);
 		expect(total).toBeGreaterThan(0);
 		expect(total).toBeLessThanOrEqual(HOME_JS_GZIP_BUDGET);
 	});

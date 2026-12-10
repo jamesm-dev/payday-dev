@@ -29,6 +29,8 @@ import {
 let current: Awaited<ReturnType<typeof freshDb>>;
 vi.mock('#lib/server/db/index.ts', () => ({ getDb: async () => current }));
 const { actions } = await import('./+page.server.ts');
+// Saving an edit is the edit page's own form.
+const { actions: editActions } = await import('./edit/+page.server.ts');
 
 const RENT = 2;
 const flashes: string[] = [];
@@ -41,7 +43,9 @@ async function submit(
 	const body = new FormData();
 	for (const [k, v] of Object.entries(fields)) body.set(k, v);
 	const request = new Request('http://x/', { method: 'POST', body });
-	const handler = actions[action] as (event: unknown) => Promise<unknown>;
+	const handler = (action === 'save' ? editActions.default : actions[action]) as (
+		event: unknown
+	) => Promise<unknown>;
 	try {
 		return await handler({
 			params: { id: String(RENT) },

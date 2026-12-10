@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '#lib/styles/figure.css';
 	import type { Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import type { HomeView } from '#lib/server/money/home.ts';
@@ -8,7 +9,8 @@
 	type Ready = Extract<HomeView, { state: 'ready' }>;
 	let {
 		view,
-		balanceForm,
+		numberTool,
+		balanceButton,
 		quickAdd,
 		markProblem,
 		markTyped,
@@ -16,10 +18,14 @@
 		pending = [],
 		onremove,
 		onpay,
-		onpaynear
+		onpaynear,
+		onexpense
 	}: {
 		view: Ready;
-		balanceForm?: Snippet;
+		/** Beside the number: the pencil that opens "Update my balance" (the home screen only). */
+		numberTool?: Snippet;
+		/** In the out-of-date warning: the button that opens "Update my balance". */
+		balanceButton?: Snippet;
 		quickAdd?: Snippet;
 		markProblem?: string;
 		/** What was typed in a refused "Paid early", so the field keeps it and the words sit beside it. */
@@ -34,6 +40,8 @@
 		onpay?: (event: SubmitEvent, key: string) => void;
 		/** A finger or a mouse is on its way to Paid early: a moment to fetch the box. */
 		onpaynear?: () => void;
+		/** An expense was tapped: open it in a box. Without it, the tap goes to its own page. */
+		onexpense?: (event: MouseEvent & { currentTarget: EventTarget & HTMLAnchorElement }) => void;
 	} = $props();
 
 	type Reserved = Ready['reserved'][number];
@@ -44,18 +52,21 @@
 		!!markTyped && view.reserved.some((r) => payable(r) && keyOf(r) === keyOf(markTyped))
 	);
 	const spent = $derived(view.expenses.length > 0 || pending.length > 0);
-
-	/** Straight into the balance field: the form below is open while the balance is out of date. */
-	function toBalance(event: MouseEvent) {
-		const field = document.getElementById('balance-amount');
-		if (!field) return;
-		event.preventDefault();
-		field.focus();
-	}
 </script>
 
 <p class="eyebrow">Safe to spend until {view.until}</p>
-<p class="amount" class:negative={view.negative} data-testid="safe-to-spend">{view.amount}</p>
+<!-- The number is as big as fits on one line: the longer it is, the smaller (figure.css). -->
+<div class="number">
+	<p
+		class="amount fit-figure"
+		class:negative={view.negative}
+		data-chars={Math.min(view.amount.length, 20)}
+		data-testid="safe-to-spend"
+	>
+		{view.amount}
+	</p>
+	{#if numberTool}{@render numberTool()}{/if}
+</div>
 
 <!--
 	The warnings, most useful first. An out-of-date balance comes before a shortfall: the shortfall is
@@ -74,9 +85,7 @@
 			{/if}
 		</p>
 		{#snippet detail()}
-			{#if balanceForm}
-				<a class="btn small" href="#balance-amount" onclick={toBalance}>Update my balance</a>
-			{/if}
+			{#if balanceButton}{@render balanceButton()}{/if}
 		{/snippet}
 	</Notice>
 {/if}
@@ -140,9 +149,9 @@
 	Based on your balance of {view.balance} from {view.balanceDate}{#if spent}, less
 		{view.expensesTotal} you logged since{#if view.paidEarlyOff}
 			and {view.paidEarlyOff} you paid early{/if}{:else if view.paidEarlyOff}, less {view.paidEarlyOff}
-		you paid early{/if}.
+		you paid early{/if}{#if view.goalsOff}{spent || view.paidEarlyOff ? ', and' : ', less'}
+		<span data-testid="goals-off">{view.goalsOff} you put into goals</span>{/if}.
 </p>
-{#if balanceForm}{@render balanceForm()}{/if}
 
 {#if spent}
 	<h2 id="spent-title">Spent since your balance</h2>
@@ -165,7 +174,11 @@
 		{/each}
 		{#each view.expenses as item (item.id)}
 			<li>
-				<a class="row" href={resolve('/expenses/[id]', { id: String(item.id) })}>
+				<a
+					class="row"
+					href={resolve('/expenses/[id]', { id: String(item.id) })}
+					onclick={onexpense}
+				>
 					<span class="main">{item.name}<span class="sub">{item.date}</span></span>
 					<span class="money">{item.amount}</span>
 				</a>
@@ -318,9 +331,19 @@
 {/if}
 
 <style>
-	.amount {
+	/* The number and the pencil, at either end of one line; the number fits the rest (figure.css). */
+	.number {
+		--fit-room: calc(var(--control-height-sm) + var(--space-2));
+		container-type: inline-size;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2);
 		margin: var(--space-2) 0 var(--space-6);
-		font-size: var(--text-display);
+	}
+
+	.amount {
+		margin: 0;
 		font-weight: 700;
 		line-height: var(--leading-tight);
 		font-variant-numeric: tabular-nums;

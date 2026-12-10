@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from './support/test.ts';
+import { openExpenseBox } from './support/boxes.ts';
 import { addVirtualAuthenticator, SIGNED_OUT } from './support/auth.ts';
 import {
 	finishSignUp,
@@ -81,7 +82,8 @@ async function addBudget(page: Page, label: string): Promise<Budget> {
 	});
 	await page.goto('/');
 	await page.waitForLoadState('networkidle');
-	await page.getByLabel('Add an expense', { exact: true }).fill('12.50');
+	await openExpenseBox(page);
+	await page.getByLabel('Amount', { exact: true }).fill('12.50');
 	await page.getByLabel(/^What was it for\?/).fill(`${label} coffee`);
 	await page.getByRole('button', { name: 'Add', exact: true }).click();
 	await expect(page.getByRole('status').filter({ hasText: 'Expense added.' })).toBeVisible();

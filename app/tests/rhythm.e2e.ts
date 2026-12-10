@@ -196,7 +196,11 @@ async function gotPayEarly(page: Page, rhythm: Rhythm) {
 
 	await button.click();
 	await expect(page).toHaveURL(/\/checkin$/);
-	await expect(page.getByText('Your pay is moved to today. Today is payday.')).toBeVisible();
+	await expect(
+		page.getByText(
+			'This pay is moved to today, so today is payday. Your later paydays stay as they are.'
+		)
+	).toBeVisible();
 	await expect(page.getByTestId('payday-note')).toBeVisible();
 	await expect(offer).toHaveCount(0);
 

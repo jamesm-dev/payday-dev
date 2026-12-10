@@ -9,6 +9,7 @@ import { minor, sum, type Minor } from '#lib/domain/money.ts';
 import { lockOwner } from '#lib/server/db/lock.ts';
 import type { Db } from '#lib/server/db/open.ts';
 import { account, expense, expenseReceipt } from '#lib/server/db/schema.ts';
+import { TagRefused, setExpenseTags, tagIdsFor } from './tags.ts';
 import type { ExpenseInput } from './validate.ts';
 
 type Row = typeof expense.$inferSelect;
@@ -57,7 +58,20 @@ export function counts(
 
 const newestFirst = [desc(expense.spentOn), desc(expense.id)];
 
-/** Logs an expense. Returns it; `now` is when it was logged. */
+/**
+ * The tag ids for an expense being saved, under the owner lock (tags.ts). A form past the most tags
+ * a person keeps is refused with `TagRefused`; a phone's kept expense (`lenient`) never is.
+ */
+async function tagsOf(tx: Db, ownerId: number, input: ExpenseInput, lenient: boolean) {
+	const found = await tagIdsFor(tx, ownerId, input.tags ?? [], lenient);
+	if (!found.ok) throw new TagRefused(found.problem);
+	return found.ids;
+}
+
+/**
+ * Logs an expense with its tags (General for none). Returns it; `now` is when it was logged. Throws
+ * `TagRefused` when its new tags would pass the most a person keeps.
+ */
 export async function addExpense(
 	db: Db,
 	ownerId: number,
@@ -68,6 +82,7 @@ export async function addExpense(
 	// Under the owner lock, so nothing is logged for an account deleted while this request waited.
 	return db.transaction(async (tx) => {
 		await lockOwner(tx, ownerId);
+		const tags = await tagsOf(tx, ownerId, input, false);
 		const [row] = await tx
 			.insert(expense)
 			.values({
@@ -79,6 +94,7 @@ export async function addExpense(
 				updatedAt: at
 			})
 			.returning();
+		await setExpenseTags(tx, row.id, tags);
 		return toRow(row);
 	});
 }
@@ -87,7 +103,8 @@ export async function addExpense(
  * Logs an expense that carries an id made on the phone (ADR-0029), at most once per id. The first
  * arrival writes the receipt and the expense in one transaction under the owner lock; any later one
  * with the same id finds the receipt and saves nothing, even if that expense was changed or removed
- * since. Returns whether this call saved it: either way the phone can stop sending it.
+ * since. Returns whether this call saved it: either way the phone can stop sending it. Its tags are
+ * never a reason to refuse it: past the most tags a person keeps, it gets only those they have.
  */
 export async function addExpenseOnce(
 	db: Db,
@@ -105,14 +122,18 @@ export async function addExpenseOnce(
 			.onConflictDoNothing()
 			.returning({ clientId: expenseReceipt.clientId });
 		if (receipt.length === 0) return { saved: false };
-		await tx.insert(expense).values({
-			ownerId,
-			amountMinor: input.amount,
-			note: input.note,
-			spentOn: input.spentOn,
-			loggedAt: at,
-			updatedAt: at
-		});
+		const [row] = await tx
+			.insert(expense)
+			.values({
+				ownerId,
+				amountMinor: input.amount,
+				note: input.note,
+				spentOn: input.spentOn,
+				loggedAt: at,
+				updatedAt: at
+			})
+			.returning({ id: expense.id });
+		await setExpenseTags(tx, row!.id, await tagsOf(tx, ownerId, input, true));
 		return { saved: true };
 	});
 }
@@ -125,7 +146,11 @@ export async function getExpense(db: Db, ownerId: number, id: number): Promise<E
 	return row ? toRow(row) : null;
 }
 
-/** Changes the amount, note and day. When it was logged stays, so the counting rule is unchanged. */
+/**
+ * Changes the amount, note, day and tags. When it was logged stays, so the counting rule is
+ * unchanged. Under the owner lock, as removing a tag is, so a tag found is still there when it is
+ * linked. Throws `TagRefused` as `addExpense` does.
+ */
 export async function updateExpense(
 	db: Db,
 	ownerId: number,
@@ -133,17 +158,22 @@ export async function updateExpense(
 	input: ExpenseInput,
 	now: Date
 ): Promise<boolean> {
-	const changed = await db
-		.update(expense)
-		.set({
-			amountMinor: input.amount,
-			note: input.note,
-			spentOn: input.spentOn,
-			updatedAt: now.toISOString()
-		})
-		.where(and(eq(expense.id, id), eq(expense.ownerId, ownerId)))
-		.returning({ id: expense.id });
-	return changed.length > 0;
+	return db.transaction(async (tx) => {
+		await lockOwner(tx, ownerId);
+		const changed = await tx
+			.update(expense)
+			.set({
+				amountMinor: input.amount,
+				note: input.note,
+				spentOn: input.spentOn,
+				updatedAt: now.toISOString()
+			})
+			.where(and(eq(expense.id, id), eq(expense.ownerId, ownerId)))
+			.returning({ id: expense.id });
+		if (changed.length === 0) return false;
+		await setExpenseTags(tx, id, await tagsOf(tx, ownerId, input, false));
+		return true;
+	});
 }
 
 export async function removeExpense(db: Db, ownerId: number, id: number): Promise<boolean> {

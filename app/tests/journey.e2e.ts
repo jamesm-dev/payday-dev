@@ -26,6 +26,7 @@ import {
 	yesterday,
 	type BillInput
 } from './support/household.ts';
+import { openBalanceBox } from './support/boxes.ts';
 
 /*
  * The one test file that changes the shared database: first-run setup for the fixture household,
@@ -41,10 +42,7 @@ const today = () => todayNow();
 async function saveBalance(page: Page, amount: string, asOf: CalDate) {
 	await page.goto('/');
 	await page.waitForLoadState('networkidle'); // the form is safe to use once the page has hydrated
-	const form = page.locator('#update-balance');
-	if (!(await form.evaluate((el: HTMLDetailsElement) => el.open))) {
-		await form.locator('summary').click();
-	}
+	const form = await openBalanceBox(page);
 	await form.getByLabel('Balance in your account').fill(amount);
 	await form.getByLabel('True on').fill(asOf);
 	// The save must reach the server before the test moves on: "based-on" is already on the page,
@@ -348,9 +346,10 @@ test.describe.serial('the home screen in each of its states', () => {
 		await page.waitForLoadState('networkidle');
 		await page
 			.getByTestId('stale-warning')
-			.getByRole('link', { name: 'Update my balance' })
+			.getByRole('button', { name: 'Update my balance' })
 			.click();
-		await expect(page.getByLabel('Balance in your account')).toBeFocused();
+		const balance = page.getByRole('dialog', { name: 'Update my balance' });
+		await expect(balance.getByLabel('Balance in your account')).toBeFocused();
 
 		// Every time: a reload shows it again, and so does a second device.
 		await page.reload();
@@ -462,7 +461,7 @@ test.describe.serial('TSK-55D1DC pay, bills and loan payments are added, edited 
 		await page.goto('/schedule');
 		await page.getByRole('link', { name: 'Gym' }).click();
 		await expect(page.getByRole('heading', { name: 'Gym', level: 1 })).toBeVisible();
-		await page.getByRole('button', { name: 'Edit this bill' }).click();
+		await page.getByRole('link', { name: 'Edit this bill' }).click();
 		await page.getByLabel('How much is each payment?').fill('35.00');
 		await page.getByRole('button', { name: 'Save changes' }).click();
 		const gym = page.getByTestId('list-bill').getByRole('listitem').filter({ hasText: 'Gym' });

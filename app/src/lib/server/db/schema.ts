@@ -232,6 +232,26 @@ export const account = payday.table(
 );
 
 /**
+ * A person's own word for what a bill or an expense was for (ADR-0031): "Food", "Health". Each person
+ * starts with the starter list as ordinary rows they may rename or remove. Unique per person ignoring
+ * case. A bill or expense carries any number of them (`itemTag`, `expenseTag`); removing one takes it
+ * off everything that carried it. Goes with the owner.
+ */
+export const tag = payday.table(
+	'tag',
+	{
+		id: id(),
+		ownerId: integer('owner_id')
+			.notNull()
+			.references(() => owner.id, { onDelete: 'cascade' }),
+		/** At most 30 characters, trimmed. */
+		name: text('name').notNull(),
+		createdAt: text('created_at').notNull().default(now)
+	},
+	(t) => [uniqueIndex('tag_owner_name').on(t.ownerId, sql`lower(${t.name})`)]
+);
+
+/**
  * One thing the owner spent money on, logged on the day (Daily Expense Log). It lowers the
  * safe-to-spend number while it counts (ADR-0012); once a newer balance covers it, it is history.
  */
@@ -313,6 +333,38 @@ export const scheduleItem = payday.table(
 );
 
 /**
+ * The tags on a bill or loan payment (ADR-0031): what it is for, as many as the owner likes. A group
+ * says where it is paid from; a tag says what it is for. Pay never carries one. Always the owner's
+ * own tags; goes with the item, and with the tag.
+ */
+export const itemTag = payday.table(
+	'item_tag',
+	{
+		itemId: integer('item_id')
+			.notNull()
+			.references(() => scheduleItem.id, { onDelete: 'cascade' }),
+		tagId: integer('tag_id')
+			.notNull()
+			.references(() => tag.id, { onDelete: 'cascade' })
+	},
+	(t) => [primaryKey({ columns: [t.itemId, t.tagId] }), index('item_tag_tag').on(t.tagId)]
+);
+
+/** The tags on an expense (ADR-0031), as `itemTag` is for a bill. */
+export const expenseTag = payday.table(
+	'expense_tag',
+	{
+		expenseId: integer('expense_id')
+			.notNull()
+			.references(() => expense.id, { onDelete: 'cascade' }),
+		tagId: integer('tag_id')
+			.notNull()
+			.references(() => tag.id, { onDelete: 'cascade' })
+	},
+	(t) => [primaryKey({ columns: [t.expenseId, t.tagId] }), index('expense_tag_tag').on(t.tagId)]
+);
+
+/**
  * One payment the owner marked paid from the plan, before a check-in has asked about it. A mark
  * moves no money: the next check-in starts with it ticked, and that check-in's answer outranks it.
  */
@@ -391,6 +443,12 @@ export const checkIn = payday.table(
 		spentMinor: money('spent_minor'),
 		/** What the owner had logged as spent since the last balance when this was saved; null if nothing. */
 		loggedMinor: money('logged_minor'),
+		/**
+		 * What the owner had put into goals since the last balance when this was saved (ADR-0032): moved
+		 * to savings, so not spending when logged is set beside spent. Null if nothing; null on every
+		 * check-in saved before goals existed.
+		 */
+		savedMinor: money('saved_minor'),
 		/**
 		 * When the balance step was saved: the moment the bank figure was read (ADR-0012). Finishing
 		 * stamps the account's balance with this, not with the time of finishing. Null before that step.
@@ -520,5 +578,67 @@ export const loanBalance = payday.table(
 		index('loan_balance_check_in').on(t.checkInId),
 		// A check-in confirms each loan once, so a double submit cannot count a debt twice.
 		uniqueIndex('loan_balance_check_in_loan').on(t.checkInId, t.loanId)
+	]
+);
+
+/**
+ * Something the owner is saving toward (ADR-0032): a name, a target and, if they want one, a date.
+ * What it has saved is its deposits less its withdrawals (`goal_entry`). Goes with the owner.
+ */
+export const goal = payday.table(
+	'goal',
+	{
+		id: id(),
+		ownerId: integer('owner_id')
+			.notNull()
+			.references(() => owner.id, { onDelete: 'cascade' }),
+		/** At most 60 characters, trimmed. */
+		name: text('name').notNull(),
+		/** Always above zero. */
+		targetMinor: money('target_minor').notNull(),
+		/** The day the owner wants to reach it by; null for no date. */
+		targetOn: day('target_on'),
+		/** When the owner marked it reached; null while they are still saving. */
+		reachedAt: text('reached_at'),
+		createdAt: text('created_at').notNull().default(now),
+		updatedAt: text('updated_at').notNull().default(now)
+	},
+	(t) => [
+		index('goal_owner').on(t.ownerId),
+		check('goal_target_positive', sql`${t.targetMinor} > 0`)
+	]
+);
+
+/**
+ * Money put into a goal or taken back out (ADR-0032). A deposit is money moved out of the account to
+ * savings: it lowers the safe-to-spend number until a newer balance, by the rule a logged expense
+ * follows (ADR-0012), so `on_day` and `logged_at` play the parts of `spent_on` and `logged_at`. A
+ * withdrawal never touches the number: the money is back in the account, and the next balance shows
+ * it. Goes with its goal and with the owner.
+ */
+export const goalEntry = payday.table(
+	'goal_entry',
+	{
+		id: id(),
+		ownerId: integer('owner_id')
+			.notNull()
+			.references(() => owner.id, { onDelete: 'cascade' }),
+		goalId: integer('goal_id')
+			.notNull()
+			.references(() => goal.id, { onDelete: 'cascade' }),
+		/** deposit | withdrawal */
+		kind: text('kind').notNull(),
+		/** Always above zero, whichever the kind. */
+		amountMinor: money('amount_minor').notNull(),
+		/** The day it happened, in the owner's time zone. */
+		onDay: day('on_day').notNull(),
+		/** When it was recorded: the counting rule compares it with the balance's read time. */
+		loggedAt: text('logged_at').notNull()
+	},
+	(t) => [
+		index('goal_entry_goal').on(t.goalId),
+		index('goal_entry_owner_day').on(t.ownerId, t.onDay),
+		check('goal_entry_amount_positive', sql`${t.amountMinor} > 0`),
+		check('goal_entry_kind', sql`${t.kind} in ('deposit', 'withdrawal')`)
 	]
 );

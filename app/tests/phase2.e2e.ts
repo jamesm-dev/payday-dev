@@ -5,6 +5,7 @@ import { planPaychecks } from '../src/lib/domain/plan.ts';
 import { dateText, moneyText } from '../src/lib/format.ts';
 import { CURRENCY, householdItems, todayNow, yesterday } from './support/household.ts';
 import { parseCalendar } from './support/ics.ts';
+import { navLink } from './support/nav.ts';
 
 /*
  * Read-only checks of the plan, the reminders page and the calendar file, on every project. The
@@ -99,11 +100,12 @@ test.describe('TSK-145499 the plan shows the next six paychecks', () => {
 	test('the main navigation links to the plan and the check-in, and settings to the reminders', async ({
 		page
 	}) => {
-		const main = page.getByRole('navigation', { name: 'Main' });
 		await page.goto('/');
-		await main.getByRole('link', { name: 'Plan' }).click();
+		await page.waitForLoadState('networkidle');
+		// On a phone, Plan and Update are under More.
+		await (await navLink(page, 'Plan')).click();
 		await expect(page).toHaveURL(/\/plan$/);
-		await expect(main.getByRole('link', { name: 'Update' })).toBeVisible();
+		await expect(await navLink(page, 'Update')).toBeVisible();
 		await page.goto('/');
 		await page
 			.getByRole('main')

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '#lib/styles/controls.css';
+	import '#lib/styles/figure.css';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { resolve } from '$app/paths';
 	import PaycheckCard from '#lib/plan/PaycheckCard.svelte';
@@ -21,7 +22,17 @@
 
 	{#if home.state === 'ready'}
 		<p class="eyebrow">You can spend until {home.until}</p>
-		<p class="amount" class:negative={home.negative} data-testid="safe-to-spend">{home.amount}</p>
+		<!-- As big as fits on one line: a long number gets smaller on a phone (figure.css). -->
+		<div class="number">
+			<p
+				class="amount fit-figure"
+				class:negative={home.negative}
+				data-chars={Math.min(home.amount.length, 20)}
+				data-testid="safe-to-spend"
+			>
+				{home.amount}
+			</p>
+		</div>
 		{#if home.shortfall}
 			{@const shortfall = home.shortfall}
 			<Notice tone="danger" testid="shortfall">
@@ -42,6 +53,10 @@
 		{done.spending.headline} since your last payday update. Your balance on {done.date} is {done.balance}.
 		It took {done.duration}.
 	</p>
+
+	{#if done.saved}
+		<p class="muted" data-testid="done-saved">{done.saved} moved to savings for your goals.</p>
+	{/if}
 
 	{#if done.logged}
 		<p class="muted" data-testid="done-logged">{done.logged}.</p>
@@ -96,9 +111,12 @@
 </main>
 
 <style>
+	.number {
+		container-type: inline-size;
+	}
+
 	.amount {
 		margin: var(--space-2) 0 var(--space-4);
-		font-size: var(--text-display);
 		font-weight: 700;
 		line-height: var(--leading-tight);
 		font-variant-numeric: tabular-nums;

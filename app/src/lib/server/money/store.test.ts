@@ -92,6 +92,7 @@ describe('TSK-55D1DC rows map to the domain and back', () => {
 		groupName: null,
 		optional: false,
 		isMainPay: false,
+		tagId: null,
 		createdAt: '',
 		updatedAt: ''
 	};

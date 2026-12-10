@@ -35,6 +35,16 @@ import { countingExpenses } from './expenses.ts';
 import { checkInBalances, listLoans } from './loans.ts';
 import { TYPE_LABELS } from './loanForm.ts';
 import { earlyPayOffer } from './payCameEarly.ts';
+
+/** The payday after `date`, as words; null when none is scheduled. */
+function nextPaydayText(
+	items: Parameters<typeof nextPayday>[0],
+	overrides: Parameters<typeof nextPayday>[1],
+	date: CalDate
+): string | null {
+	const after = nextPayday(items, overrides, date);
+	return after === null ? null : dateText(after);
+}
 import { presentPaycheck, type PaycheckView } from './planView.ts';
 import { paidOccurrences, standingPaidMarks } from './store.ts';
 
@@ -77,6 +87,13 @@ export function spendingWords(spentMinor: number, currency: string | null): Spen
 		negative: true
 	};
 }
+
+/**
+ * What went into goals since the last balance, as money text, or null for none. It left the account
+ * but was moved to savings, so it is not in what was spent (ADR-0032).
+ */
+export const savedText = (savedMinor: number | null, currency: string | null): string | null =>
+	savedMinor !== null && savedMinor > 0 ? moneyText(savedMinor, currency) : null;
 
 /** Logged against spent, in words. */
 export type LoggedWords = {
@@ -143,7 +160,11 @@ export type CheckInView =
 			last: { date: string; balance: string } | null;
 			payday: boolean;
 			/** "Got your pay early?": the main pay's next payday and what it brings; null on payday. */
-			earlyPay: { date: string; amount: string } | null;
+			/**
+			 * The next pay, offered on a day that is not payday: its day, what it brings, and the payday
+			 * after it, which moving it leaves where it is (null when none is scheduled).
+			 */
+			earlyPay: { date: string; amount: string; after: string | null } | null;
 	  }
 	| (Common & {
 			step: 'pay';
@@ -164,6 +185,8 @@ export type CheckInView =
 			expected: string;
 			actual: string;
 			spending: SpendingWords;
+			/** Put into goals since the last balance: moved to savings, not spent. Null when none. */
+			saved: string | null;
 			/** A credit card is in the ledger, so its purchases are counted at the loans step. */
 			hasCard: boolean;
 			/** Logged since the last balance; null when nothing was logged. */
@@ -233,6 +256,8 @@ export type CheckInView =
 			actual: string;
 			expected: string;
 			spending: SpendingWords;
+			/** Moved to savings for goals, not spent (ADR-0032); null when none. */
+			saved: string | null;
 			/** Spent on a card since the last check-in, or null when there was none. */
 			cardPurchases: string | null;
 			/** Logged against everything spent, card purchases included; null when nothing was logged. */
@@ -270,7 +295,14 @@ export async function presentCheckIn(
 				? { date: dateText(last.asOf as CalDate), balance: money(last.balanceMinor ?? 0) }
 				: null,
 			payday: paydays(plan.items, plan.overrides, today, today).length > 0,
-			earlyPay: next ? { date: dateText(next.date), amount: money(next.amount) } : null
+			earlyPay: next
+				? {
+						date: dateText(next.date),
+						amount: money(next.amount),
+						// Only this one pay moves: the payday after it stays on its own day.
+						after: nextPaydayText(plan.items, plan.overrides, next.date)
+					}
+				: null
 		};
 	}
 
@@ -321,6 +353,7 @@ export async function presentCheckIn(
 				expected: money(expected),
 				actual: money(open.balanceMinor ?? 0),
 				spending: spendingWords(open.spentMinor ?? 0, currency),
+				saved: savedText(open.savedMinor, currency),
 				hasCard,
 				logged: loggedMinor === null ? null : money(loggedMinor),
 				comparison: hasCard ? null : loggedWords(open.spentMinor ?? 0, loggedMinor, currency)
@@ -415,6 +448,7 @@ export async function presentCheckIn(
 				actual: money(open.balanceMinor ?? 0),
 				expected: money(open.expectedMinor ?? 0),
 				spending: spendingWords(open.spentMinor ?? 0, currency),
+				saved: savedText(open.savedMinor, currency),
 				cardPurchases: cardSpentOf(open) > 0 ? money(cardSpentOf(open)) : null,
 				comparison: loggedWords(
 					open.spentMinor ?? 0,
@@ -538,6 +572,8 @@ export type DonePage = {
 	date: string;
 	balance: string;
 	spending: SpendingWords;
+	/** Moved to savings for goals, not spent (ADR-0032); null when none. */
+	saved: string | null;
 	duration: string;
 	/** "Logged $X of $Y spent", when something was logged. */
 	logged: string | null;
@@ -644,6 +680,7 @@ export async function presentDone(db: Db, ownerId: number, now: Date): Promise<D
 		date: dateText(last.asOf as CalDate),
 		balance: money(last.balanceMinor ?? 0),
 		spending: spendingWords(last.spentMinor ?? 0, currency),
+		saved: savedText(last.savedMinor, currency),
 		duration: durationText(last.durationSeconds ?? 0),
 		logged: loggedLine(last.spentMinor ?? 0, last.loggedMinor, currency),
 		upcoming: coming.map((o) => ({
@@ -680,6 +717,8 @@ export type HistoryRow = {
 	balance: string;
 	expected: string;
 	spending: SpendingWords;
+	/** Moved to savings for goals, not spent (ADR-0032); null when none. */
+	saved: string | null;
 	duration: string;
 	logged: string | null;
 	/** Payments this update left unpaid, in words. */
@@ -696,6 +735,7 @@ function historyRow(row: CheckInRow, currency: string | null, carried: string[])
 		balance: money(row.balanceMinor ?? 0),
 		expected: money(row.expectedMinor ?? 0),
 		spending: spendingWords(row.spentMinor ?? 0, currency),
+		saved: savedText(row.savedMinor, currency),
 		duration: durationText(row.durationSeconds ?? 0),
 		carried
 	};

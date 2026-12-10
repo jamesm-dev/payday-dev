@@ -357,6 +357,7 @@ export default defineConfig({
 				'reset',
 				'rhythm'
 			],
+			testIgnore: only('people-goals'),
 			use: { ...devices['iPhone 15'], locale: 'en-US', extraHTTPHeaders: projectHeaders(71) }
 		},
 		{
@@ -380,6 +381,7 @@ export default defineConfig({
 				'reset',
 				'rhythm'
 			],
+			testIgnore: only('people-goals'),
 			use: { ...devices['Desktop Chrome'], locale: 'en-US', extraHTTPHeaders: projectHeaders(72) }
 		},
 		// Phase 14's part payments (ADR-0034), walked at three sizes in ONE new account: the first project
@@ -513,6 +515,97 @@ export default defineConfig({
 			],
 			use: { ...devices['Desktop Chrome'], locale: 'en-US', extraHTTPHeaders: projectHeaders(77) }
 		},
+		// Phase 15's savings goals (ADR-0032), walked at three sizes in ONE new account, as the parts
+		// projects are: the first signs the person up and the next two carry on in it. Goals change the
+		// household's number, so they never touch the shared owner's budget. The file is named
+		// people-goals so it reads as a two-person test, and the people-* projects skip it.
+		{
+			name: 'goals-iphone',
+			testMatch: only('people-goals'),
+			dependencies: [
+				'setup',
+				'journey',
+				'checkin',
+				'loans',
+				'iphone',
+				'android',
+				'laptop',
+				'marks',
+				'expenses-iphone',
+				'expenses-android',
+				'expenses-laptop',
+				'expenses-checkin',
+				'backup',
+				'password',
+				'reset',
+				'rhythm',
+				'parts-iphone',
+				'parts-android',
+				'parts-laptop',
+				'confirm-phone',
+				'confirm-laptop'
+			],
+			use: { ...devices['iPhone 15'], locale: 'en-US', extraHTTPHeaders: projectHeaders(78) }
+		},
+		{
+			name: 'goals-android',
+			testMatch: only('people-goals'),
+			dependencies: [
+				'setup',
+				'journey',
+				'checkin',
+				'loans',
+				'iphone',
+				'android',
+				'laptop',
+				'marks',
+				'expenses-iphone',
+				'expenses-android',
+				'expenses-laptop',
+				'expenses-checkin',
+				'backup',
+				'password',
+				'reset',
+				'rhythm',
+				'parts-iphone',
+				'parts-android',
+				'parts-laptop',
+				'confirm-phone',
+				'confirm-laptop',
+				'goals-iphone'
+			],
+			use: { ...devices['Pixel 7'], locale: 'en-US', extraHTTPHeaders: projectHeaders(79) }
+		},
+		{
+			name: 'goals-laptop',
+			testMatch: only('people-goals'),
+			dependencies: [
+				'setup',
+				'journey',
+				'checkin',
+				'loans',
+				'iphone',
+				'android',
+				'laptop',
+				'marks',
+				'expenses-iphone',
+				'expenses-android',
+				'expenses-laptop',
+				'expenses-checkin',
+				'backup',
+				'password',
+				'reset',
+				'rhythm',
+				'parts-iphone',
+				'parts-android',
+				'parts-laptop',
+				'confirm-phone',
+				'confirm-laptop',
+				'goals-iphone',
+				'goals-android'
+			],
+			use: { ...devices['Desktop Chrome'], locale: 'en-US', extraHTTPHeaders: projectHeaders(80) }
+		},
 		// What changes how the shared owner signs in (owner-email.e2e.ts: they add an email, and a blank
 		// one stops working) runs after every other project, rhythm and the people projects included.
 		// Its client address is 66; the test opens its second device as 67.
@@ -542,7 +635,10 @@ export default defineConfig({
 				'parts-android',
 				'parts-laptop',
 				'confirm-phone',
-				'confirm-laptop'
+				'confirm-laptop',
+				'goals-iphone',
+				'goals-android',
+				'goals-laptop'
 			],
 			use: { ...devices['Desktop Chrome'], locale: 'en-US', extraHTTPHeaders: projectHeaders(66) }
 		}

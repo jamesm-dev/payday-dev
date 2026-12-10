@@ -17,6 +17,7 @@ import { checkNewItem } from '../src/lib/server/money/validate.ts';
 import { SIGNED_OUT } from './support/auth.ts';
 import { JOURNEY_TIME_ZONE, todayNow } from './support/household.ts';
 import { newAddress, newEmail, PARTS_PERSON, signUp } from './support/people.ts';
+import { openBalanceBox } from './support/boxes.ts';
 
 /*
  * Phase 14, TSK-08d8cd (ADR-0034): the owner's own example, 15,000 and 7,500, walked in a browser at
@@ -169,10 +170,7 @@ async function newPersonWithBills(page: Page, today: CalDate) {
 async function saveBalance(page: Page, amount: string, asOf: CalDate) {
 	await page.goto('/');
 	await page.waitForLoadState('networkidle');
-	const form = page.locator('#update-balance');
-	if (!(await form.evaluate((el: HTMLDetailsElement) => el.open))) {
-		await form.locator('summary').click();
-	}
+	const form = await openBalanceBox(page);
 	await form.getByLabel('Balance in your account').fill(amount);
 	await form.getByLabel('True on').fill(asOf);
 	const saved = page.waitForResponse(

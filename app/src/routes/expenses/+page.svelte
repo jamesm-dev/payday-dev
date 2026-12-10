@@ -1,10 +1,16 @@
 <script lang="ts">
 	import '#lib/styles/controls.css';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { expenseTap, type ExpenseBoxComponent } from '#lib/expenses/expenseTap.ts';
 	import PageHeader from '#lib/ui/PageHeader.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	/** "Change this expense", over the list: loaded on the first tap on one. */
+	let ExpenseBox = $state<ExpenseBoxComponent>();
+	const openExpense = expenseTap((box) => (ExpenseBox = box));
 </script>
 
 <svelte:head>
@@ -32,8 +38,15 @@
 				<ul class="lines">
 					{#each day.expenses as e (e.id)}
 						<li>
-							<a class="row" href={resolve('/expenses/[id]', { id: String(e.id) })}>
-								<span class="main">{e.name}</span>
+							<a
+								class="row"
+								href={resolve('/expenses/[id]', { id: String(e.id) })}
+								onclick={openExpense}
+							>
+								<span class="main"
+									>{e.name}{#if e.tags}<span class="sub" data-testid="expense-tags">{e.tags}</span
+										>{/if}</span
+								>
 								<span class="money">{e.amount}</span>
 							</a>
 						</li>
@@ -41,6 +54,10 @@
 				</ul>
 			</section>
 		{/each}
+	{/if}
+
+	{#if ExpenseBox}
+		<ExpenseBox expense={page.state.expense} onclose={() => history.back()} />
 	{/if}
 </main>
 

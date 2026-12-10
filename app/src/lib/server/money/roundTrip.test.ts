@@ -16,6 +16,8 @@ import {
 	carryPayment,
 	checkIn,
 	expense,
+	goal,
+	goalEntry,
 	loan,
 	loanBalance,
 	occurrenceOverride,
@@ -23,13 +25,15 @@ import {
 	paidMark,
 	paidPart,
 	paymentConfirmation,
-	scheduleItem
+	scheduleItem,
+	tag
 } from '#lib/server/db/schema.ts';
 import { extraDb, freshDb } from '#lib/server/db/testing.ts';
 import { addExpense, addExpenseOnce } from './expenses.ts';
 import { backupText, exportBackup, restoreBackup, type BackupDocument } from './fullBackup.ts';
 import { seedHousehold } from './seed.ts';
-import { setBalance } from './store.ts';
+import { setBalance, setItemLabels } from './store.ts';
+import { insertStarterTags } from './tags.ts';
 
 const NOW = new Date('2026-10-16T12:00:00Z');
 
@@ -41,8 +45,10 @@ function byPlace(doc: BackupDocument) {
 		itemId: place(doc.scheduleItems),
 		scheduleItemId: place(doc.scheduleItems),
 		checkInId: place(doc.checkIns),
-		loanId: place(doc.loans)
+		loanId: place(doc.loans),
+		goalId: place(doc.goals)
 	};
+	const tagPlace = place(doc.tags);
 	const out: Record<string, unknown> = { ...doc, backupId: '', exportedAt: '' };
 	for (const [key, rows] of Object.entries(doc)) {
 		if (!Array.isArray(rows)) continue;
@@ -51,6 +57,8 @@ function byPlace(doc: BackupDocument) {
 			for (const [ref, map] of Object.entries(maps)) {
 				if (ref in row && row[ref] !== null) row[ref] = map.get(row[ref] as number);
 			}
+			if (Array.isArray(row.tagIds))
+				row.tagIds = (row.tagIds as number[]).map((t) => tagPlace.get(t));
 			return row;
 		});
 	}
@@ -61,6 +69,7 @@ describe('TSK-89ee29 a full backup round-trips everything recent work added', ()
 	async function household() {
 		const db = await freshDb();
 		await db.insert(owner).values({ id: 1 });
+		await insertStarterTags(db, 1);
 		await seedHousehold(db, { production: false, now: NOW });
 		await setBalance(db, 1, minor(150000), d('2026-10-02'), new Date('2026-10-02T09:00:00Z'));
 		const items = await db.select().from(scheduleItem).orderBy(scheduleItem.id);
@@ -72,6 +81,8 @@ describe('TSK-89ee29 a full backup round-trips everything recent work added', ()
 			.set({ groupName: 'GCash', optional: true })
 			.where(eq(scheduleItem.id, phone.id));
 		await db.update(scheduleItem).set({ groupName: 'Bank' }).where(eq(scheduleItem.id, rent.id));
+		// Tags (ADR-0031): two on the rent, one of them the person's own, made from the form.
+		await setItemLabels(db, 1, rent.id, { group: 'Bank', optional: false, tags: ['Home', 'Pets'] });
 		// Paid early from somewhere else (TSK-f91355): the choice must survive.
 		await db
 			.insert(paidMark)
@@ -82,7 +93,12 @@ describe('TSK-89ee29 a full backup round-trips everything recent work added', ()
 			{ itemId: rent.id, originalDate: '2026-11-01', amountMinor: 20000, fromElsewhere: true }
 		]);
 		// Expenses: one with a note, one without, one that came from a phone's queue (so it has a receipt).
-		await addExpense(db, 1, { amount: minor(1250), note: 'Lunch', spentOn: d('2026-10-15') }, NOW);
+		await addExpense(
+			db,
+			1,
+			{ amount: minor(1250), note: 'Lunch', spentOn: d('2026-10-15'), tags: ['Food', 'Fun'] },
+			NOW
+		);
 		await addExpense(db, 1, { amount: minor(300), note: '', spentOn: d('2026-10-16') }, NOW);
 		await addExpenseOnce(
 			db,
@@ -107,6 +123,7 @@ describe('TSK-89ee29 a full backup round-trips everything recent work added', ()
 				expectedMinor: 231000,
 				spentMinor: 1000,
 				loggedMinor: 1550,
+				savedMinor: 5000,
 				asOf: '2026-10-16'
 			})
 			.returning();
@@ -177,6 +194,44 @@ describe('TSK-89ee29 a full backup round-trips everything recent work added', ()
 			.update(loan)
 			.set({ closedAt: '2026-10-20T08:00:00.000Z' })
 			.where(eq(loan.id, loans[2].id));
+		// A goal with money put in and taken out (ADR-0032), and one reached.
+		const [aim] = await db
+			.insert(goal)
+			.values({
+				ownerId: 1,
+				name: 'Kayak',
+				targetMinor: 120000,
+				targetOn: '2027-06-30',
+				createdAt: '2026-10-01T08:00:00.000Z',
+				updatedAt: '2026-10-01T08:00:00.000Z'
+			})
+			.returning();
+		await db.insert(goal).values({
+			ownerId: 1,
+			name: 'Bike',
+			targetMinor: 5000,
+			reachedAt: '2026-10-10T08:00:00.000Z',
+			createdAt: '2026-10-01T08:00:00.000Z',
+			updatedAt: '2026-10-10T08:00:00.000Z'
+		});
+		await db.insert(goalEntry).values([
+			{
+				ownerId: 1,
+				goalId: aim.id,
+				kind: 'deposit',
+				amountMinor: 6000,
+				onDay: '2026-10-16',
+				loggedAt: '2026-10-16T10:00:00.000Z'
+			},
+			{
+				ownerId: 1,
+				goalId: aim.id,
+				kind: 'withdrawal',
+				amountMinor: 1000,
+				onDay: '2026-10-16',
+				loggedAt: '2026-10-16T10:30:00.000Z'
+			}
+		]);
 		return db;
 	}
 
@@ -185,7 +240,7 @@ describe('TSK-89ee29 a full backup round-trips everything recent work added', ()
 		const doc = await exportBackup(db, 1, NOW);
 
 		// The data this test is about is really in the file.
-		expect(doc.version).toBe(4);
+		expect(doc.version).toBe(5);
 		for (const key of [
 			'accounts',
 			'scheduleItems',
@@ -197,10 +252,24 @@ describe('TSK-89ee29 a full backup round-trips everything recent work added', ()
 			'paymentConfirmations',
 			'carryPayments',
 			'loans',
-			'loanBalances'
+			'loanBalances',
+			'tags',
+			'goals',
+			'goalEntries'
 		] as const) {
 			expect(doc[key].length, key).toBeGreaterThan(0);
 		}
+		const tagName = new Map(doc.tags.map((t) => [t.id, t.name]));
+		expect(doc.tags.map((t) => t.name)).toContain('Pets');
+		expect(
+			doc.scheduleItems.find((i) => i.groupName === 'Bank')!.tagIds.map((t) => tagName.get(t))
+		).toEqual(['Home', 'Pets']);
+		expect(doc.expenses.map((e) => e.tagIds.map((t) => tagName.get(t)))).toEqual([
+			['Food', 'Fun'],
+			['General'],
+			['General']
+		]);
+		expect(doc.checkIns.map((c) => c.savedMinor)).toContain(5000);
 		expect(doc.scheduleItems.some((i) => i.groupName === 'GCash' && i.optional)).toBe(true);
 		expect(doc.paymentConfirmations.map((c) => c.paidMinor)).toContain(2000);
 		expect(doc.carryPayments.map((c) => c.amountMinor)).toEqual([700, 0]);
@@ -223,23 +292,28 @@ describe('TSK-89ee29 a full backup round-trips everything recent work added', ()
 		const doc = await exportBackup(db, 1, NOW);
 		const keysOf = (rows: object[]) => new Set(Object.keys(rows[0]));
 		// table -> the rows the file holds for it, and the columns that are not in each row.
-		const covered: [object, object[], string[]][] = [
+		// The fourth list is the keys a row carries that are not columns of its table: an item's and an
+		// expense's tags, which are rows of `item_tag` and `expense_tag`.
+		const covered: [object, object[], string[], string[]?][] = [
 			[account, doc.accounts, ['ownerId']],
-			[scheduleItem, doc.scheduleItems, []],
+			[tag, doc.tags, ['ownerId']],
+			[scheduleItem, doc.scheduleItems, [], ['tagIds']],
 			[occurrenceOverride, doc.overrides, []],
 			[paidMark, doc.paidMarks, []],
 			[paidPart, doc.paidParts, []],
-			[expense, doc.expenses, ['ownerId']],
+			[expense, doc.expenses, ['ownerId'], ['tagIds']],
 			[checkIn, doc.checkIns, ['ownerId']],
 			[paymentConfirmation, doc.paymentConfirmations, []],
 			[carryPayment, doc.carryPayments, ['ownerId']],
 			[loan, doc.loans, ['ownerId']],
-			[loanBalance, doc.loanBalances, []]
+			[loanBalance, doc.loanBalances, []],
+			[goal, doc.goals, ['ownerId']],
+			[goalEntry, doc.goalEntries, ['ownerId']]
 		];
-		for (const [table, rows, owned] of covered) {
+		for (const [table, rows, owned, extra = []] of covered) {
 			const name = getTableName(table as PgTable);
 			const cols = Object.keys(getTableColumns(table as PgTable)).filter((c) => !owned.includes(c));
-			expect([...keysOf(rows)].sort(), name).toEqual(cols.sort());
+			expect([...keysOf(rows)].filter((k) => !extra.includes(k)).sort(), name).toEqual(cols.sort());
 		}
 		// The owner row: its budget settings travel; the rest is sign-in or bookkeeping.
 		expect(Object.keys(doc.settings).sort()).toEqual(
@@ -272,7 +346,10 @@ describe('TSK-89ee29 a full backup round-trips everything recent work added', ()
 			'one_time_slot', // sign-in state (ADR-0013, ADR-0018)
 			// The ids phones made, so a send repeated is saved once (ADR-0029). Start over leaves them and
 			// so does a restore: a removed expense must not come back from an old copy still in flight.
-			'expense_receipt'
+			'expense_receipt',
+			// Carried as `tagIds` on each schedule item and expense (ADR-0031), checked just above.
+			'item_tag',
+			'expense_tag'
 		]);
 		const names = Object.values(schema as Record<string, unknown>)
 			.filter((t): t is PgTable => is(t, PgTable))

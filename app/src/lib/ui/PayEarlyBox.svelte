@@ -68,7 +68,7 @@
 		item && markTyped && keyOf(markTyped) === keyOf(item) ? markTyped : undefined
 	);
 	const refused = $derived(refusedTyped?.amount);
-	/** "Paid from": the account unless a refused try said somewhere else. */
+	/** "Paid from somewhere else": unticked unless a refused try had it ticked. */
 	const elsewhere = $derived(refusedTyped?.from === 'elsewhere');
 	const choice = $derived(
 		refused === undefined || refused === item?.leftField
@@ -141,34 +141,41 @@
 					<small class="hint" id="pay-other-hint">Up to {item.amount}.</small>
 				</div>
 			</fieldset>
-			<fieldset class="choices">
-				<legend>Paid from</legend>
-				<label class="choice">
-					<input type="radio" name="from" value="account" checked={!elsewhere} />
-					<span class="what">Your account</span>
-				</label>
-				<label class="choice">
-					<input type="radio" name="from" value="elsewhere" checked={elsewhere} />
-					<span class="what">Somewhere else: cash, another account or a wallet</span>
-				</label>
-			</fieldset>
-			<!-- What it does to the number, for the choice ticked (CSS, so it needs no script). -->
-			{#if item.held === false}
-				<p class="muted from-account" data-testid="pay-effect">
-					It comes off your number now, and its paycheck stops keeping money for it.
+			<!--
+				Unticked, it was paid from the account Payday follows: nothing to answer most times. Under
+				its words, what it does to the number, ticked or not (CSS, so it needs no script).
+			-->
+			<div class="from">
+				<input
+					id="pay-from"
+					type="checkbox"
+					name="from"
+					value="elsewhere"
+					checked={elsewhere}
+					aria-describedby="pay-from-hint"
+				/>
+				<label for="pay-from">Paid from somewhere else</label>
+				<p class="muted" id="pay-from-hint">
+					Like cash, another bank account or a wallet.
+					{#if item.held === false}
+						<span class="from-account" data-testid="pay-effect"
+							>It comes off your number now, and its paycheck stops keeping money for it.</span
+						>
+						<span class="from-elsewhere" data-testid="pay-effect"
+							>Your number stays the same: the money did not leave your account. Its paycheck stops
+							keeping money for it.</span
+						>
+					{:else}
+						<span class="from-account" data-testid="pay-effect"
+							>Your number stays the same: the money was kept aside for it.</span
+						>
+						<span class="from-elsewhere" data-testid="pay-effect"
+							>Your number goes up by what you paid: it was kept aside, and your account still has
+							it.</span
+						>
+					{/if}
 				</p>
-				<p class="muted from-elsewhere" data-testid="pay-effect">
-					Your number stays the same: the money did not leave your account. Its paycheck stops
-					keeping money for it.
-				</p>
-			{:else}
-				<p class="muted from-account" data-testid="pay-effect">
-					Your number stays the same: the money was kept aside for it.
-				</p>
-				<p class="muted from-elsewhere" data-testid="pay-effect">
-					Your number goes up by what you paid: it was kept aside, and your account still has it.
-				</p>
-			{/if}
+			</div>
 			{#if refused !== undefined && markProblem}
 				<p class="problem" role="alert">{markProblem}</p>
 			{/if}

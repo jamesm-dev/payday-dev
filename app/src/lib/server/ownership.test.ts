@@ -11,6 +11,7 @@ import {
 	account,
 	checkIn,
 	expense,
+	goalEntry,
 	loan,
 	owner,
 	passkey,
@@ -61,6 +62,8 @@ import {
 	startCheckIn
 } from './money/checkin.ts';
 import { addExpense } from './money/expenses.ts';
+import { addGoal } from './money/goals.ts';
+import { addTag } from './money/tags.ts';
 import { loanField } from './money/loanForm.ts';
 import { backupText, exportBackup } from './money/fullBackup.ts';
 import {
@@ -102,6 +105,10 @@ type Persona = {
 	loanPayment: { name: string; amount: number };
 	retired: { name: string; amount: number };
 	expense: { note: string; amount: number };
+	/** A tag of their own, on the rent and the expense (Phase 15). */
+	tag: string;
+	/** A goal with one deposit in it (Phase 15). */
+	goal: { name: string; target: number; deposit: number };
 	card: { name: string; lender: string; balance: number; confirmed: number };
 	informal: { name: string; lender: string; balance: number; confirmed: number };
 	balance: number;
@@ -117,6 +124,8 @@ const PERSON_1: Persona = {
 	loanPayment: { name: 'Zircon Card minimum', amount: 177245 },
 	retired: { name: 'Obsidian Gym', amount: 141421 },
 	expense: { note: 'Xylophone lessons', amount: 314159 },
+	tag: 'Periwinkle Hobbies',
+	goal: { name: 'Narwhal Kayak', target: 2718281, deposit: 33333 },
 	card: { name: 'Zircon Card', lender: 'Vantablack Bank', balance: 1414213, confirmed: 1383719 },
 	informal: {
 		name: 'Borrowed from Uncle Wolfram',
@@ -136,6 +145,8 @@ const PERSON_2: Persona = {
 	loanPayment: { name: 'Tangerine Credit minimum', amount: 23571 },
 	retired: { name: 'Willow Pottery Club', amount: 19283 },
 	expense: { note: 'Dandelion bakery run', amount: 27182 },
+	tag: 'Lantern Crafts',
+	goal: { name: 'Bramble Bicycle', target: 1299709, deposit: 22222 },
 	card: { name: 'Tangerine Credit', lender: 'Meadow Bank', balance: 451783, confirmed: 442210 },
 	informal: {
 		name: 'Borrowed from Auntie Hazel',
@@ -162,6 +173,10 @@ type Ids = {
 	passkey: string;
 	/** A part of December's utility bill paid early (Phase 14). */
 	part: number;
+	/** Their own tag, on the rent and the expense; a goal, and its one deposit (Phase 15). */
+	tag: number;
+	goal: number;
+	goalEntry: number;
 };
 
 /** The days of the month each bill falls on: different for each person, so their dates tell them apart. */
@@ -227,6 +242,8 @@ function tokensOf(p: Persona): string[] {
 		p.loanPayment.name,
 		p.retired.name,
 		p.expense.note,
+		p.tag,
+		p.goal.name,
 		p.card.name,
 		p.card.lender,
 		p.informal.name,
@@ -240,6 +257,8 @@ function tokensOf(p: Persona): string[] {
 		p.loanPayment.amount,
 		p.retired.amount,
 		p.expense.amount,
+		p.goal.target,
+		p.goal.deposit,
 		p.card.balance,
 		p.card.confirmed,
 		p.informal.balance,
@@ -306,6 +325,10 @@ async function buildHousehold(db: Db, p: Persona): Promise<Ids> {
 	const utility = await add('bill', p.utility, { kind: 'monthly', day: day.utility });
 	const streaming = await add('bill', p.streaming, { kind: 'monthly', day: day.streaming });
 	await setItemLabels(db, id, streaming, { group: p.streaming.group, optional: true });
+	const tagged = await addTag(db, id, p.tag);
+	if (!tagged.ok) throw new Error(`the sweep's tag was refused: ${tagged.problem}`);
+	const tag = tagged.tag.id;
+	await setItemLabels(db, id, rent, { group: null, optional: false, tags: [p.tag] });
 	const loanPayment = await add('loan-payment', p.loanPayment, {
 		kind: 'monthly',
 		day: day.loanPayment
@@ -343,9 +366,33 @@ async function buildHousehold(db: Db, p: Persona): Promise<Ids> {
 	const spent = await addExpense(
 		db,
 		id,
-		{ amount: minor(p.expense.amount), note: p.expense.note, spentOn: d('2026-11-14') },
+		{
+			amount: minor(p.expense.amount),
+			note: p.expense.note,
+			spentOn: d('2026-11-14'),
+			tags: [p.tag]
+		},
 		NOW
 	);
+	const aim = await addGoal(
+		db,
+		id,
+		{ name: p.goal.name, target: minor(p.goal.target), targetOn: d('2027-06-30') },
+		NOW
+	);
+	if (!aim.ok) throw new Error(`the sweep's goal was refused: ${aim.problem}`);
+	// Written straight in: whether the number allows it is not what the sweep is about.
+	const [deposit] = await db
+		.insert(goalEntry)
+		.values({
+			ownerId: id,
+			goalId: aim.id,
+			kind: 'deposit',
+			amountMinor: p.goal.deposit,
+			onDay: '2026-11-14',
+			loggedAt: NOW.toISOString()
+		})
+		.returning({ id: goalEntry.id });
 
 	await setBalance(db, id, minor(p.balance), d('2026-10-30'), new Date('2026-10-30T09:00:00Z'));
 	const today = d('2026-10-30');
@@ -433,7 +480,10 @@ async function buildHousehold(db: Db, p: Persona): Promise<Ids> {
 		finishedCheckIn: first.id,
 		openCheckIn: open.id,
 		passkey: credential,
-		part: part.id
+		part: part.id,
+		tag,
+		goal: aim.id,
+		goalEntry: deposit!.id
 	};
 }
 
@@ -672,12 +722,48 @@ const ENTRIES: Record<string, Entry> = {
 	'/expenses/[id] action save': actionOf('expenses/[id]/+page.server.ts', 'save', (s) => ({
 		path: `/expenses/${s.p1.expense}?/save`,
 		params: { id: String(s.p1.expense) },
-		form: { amount: '1.00', note: 'Hijack', date: '2026-11-16' }
+		form: { amount: '1.00', note: 'Hijack', date: '2026-11-16', tags: 'Hijack' }
 	})),
 	'/expenses/[id] action remove': actionOf('expenses/[id]/+page.server.ts', 'remove', (s) => ({
 		path: `/expenses/${s.p1.expense}?/remove`,
 		params: { id: String(s.p1.expense) },
 		form: {}
+	})),
+
+	'/goals page load': loadOf('goals/+page.server.ts', () => ({ path: '/goals' })),
+	'/goals/new page load': loadOf('goals/new/+page.server.ts', () => ({ path: '/goals/new' })),
+	'/goals/new action default': actionOf('goals/new/+page.server.ts', 'default', () => ({
+		path: '/goals/new',
+		form: { name: 'A goal of mine', target: '50.00', date: '' }
+	})),
+	'/goals/[id] page load': loadOf('goals/[id]/+page.server.ts', (s) => ({
+		path: `/goals/${s.p1.goal}`,
+		params: { id: String(s.p1.goal) }
+	})),
+	...Object.fromEntries(
+		(
+			[
+				['deposit', { amount: '1.00' }],
+				['withdraw', { amount: '1.00' }],
+				['update', { name: 'Hijacked', target: '1.00', date: '' }],
+				['reach', {}],
+				['reopen', {}],
+				['remove', {}]
+			] as const
+		).map(([name, form]) => [
+			`/goals/[id] action ${name}`,
+			actionOf('goals/[id]/+page.server.ts', name, (s) => ({
+				path: `/goals/${s.p1.goal}?/${name}`,
+				params: { id: String(s.p1.goal) },
+				form
+			}))
+		])
+	),
+	// Person 2's own goal, with person 1's entry: the goal and the entry are checked together.
+	'/goals/[id] action removeEntry': actionOf('goals/[id]/+page.server.ts', 'removeEntry', (s) => ({
+		path: `/goals/${s.p2.goal}?/removeEntry`,
+		params: { id: String(s.p2.goal) },
+		form: { entry: String(s.p1.goalEntry) }
 	})),
 
 	'/loans page load': loadOf('loans/+page.server.ts', () => ({ path: '/loans' })),
@@ -757,11 +843,19 @@ const ENTRIES: Record<string, Entry> = {
 		path: `/schedule/${s.p1.rent}`,
 		params: { id: String(s.p1.rent) }
 	})),
-	'/schedule/[id] action save': actionOf('schedule/[id]/+page.server.ts', 'save', (s) => ({
-		path: `/schedule/${s.p1.rent}?/save`,
-		params: { id: String(s.p1.rent) },
-		form: { ...itemForm('Hijack'), group: 'Hijack', optional: 'yes' }
+	'/schedule/[id]/edit page load': loadOf('schedule/[id]/edit/+page.server.ts', (s) => ({
+		path: `/schedule/${s.p1.rent}/edit`,
+		params: { id: String(s.p1.rent) }
 	})),
+	'/schedule/[id]/edit action default': actionOf(
+		'schedule/[id]/edit/+page.server.ts',
+		'default',
+		(s) => ({
+			path: `/schedule/${s.p1.rent}/edit`,
+			params: { id: String(s.p1.rent) },
+			form: { ...itemForm('Hijack'), group: 'Hijack', optional: 'yes' }
+		})
+	),
 	'/schedule/[id] action end': actionOf('schedule/[id]/+page.server.ts', 'end', (s) => ({
 		path: `/schedule/${s.p1.rent}?/end`,
 		params: { id: String(s.p1.rent) },
@@ -832,6 +926,35 @@ const ENTRIES: Record<string, Entry> = {
 		path: '/settings/pay?/change',
 		form: { repeat: 'monthly', day: '5' }
 	})),
+	'/settings/tags page load': loadOf('settings/tags/+page.server.ts', () => ({
+		path: '/settings/tags'
+	})),
+	'/settings/tags action add': actionOf('settings/tags/+page.server.ts', 'add', (s) => ({
+		path: '/settings/tags?/add',
+		form: { name: `Echo ${s.p1.tag}` }
+	})),
+	'/settings/tags/[id] page load': loadOf('settings/tags/[id]/+page.server.ts', (s) => ({
+		path: `/settings/tags/${s.p1.tag}`,
+		params: { id: String(s.p1.tag) }
+	})),
+	'/settings/tags/[id] action rename': actionOf(
+		'settings/tags/[id]/+page.server.ts',
+		'rename',
+		(s) => ({
+			path: `/settings/tags/${s.p1.tag}?/rename`,
+			params: { id: String(s.p1.tag) },
+			form: { name: 'Hijacked' }
+		})
+	),
+	'/settings/tags/[id] action remove': actionOf(
+		'settings/tags/[id]/+page.server.ts',
+		'remove',
+		(s) => ({
+			path: `/settings/tags/${s.p1.tag}?/remove`,
+			params: { id: String(s.p1.tag) },
+			form: {}
+		})
+	),
 	'/settings/reminders page load': loadOf('settings/reminders/+page.server.ts', () => ({
 		path: '/settings/reminders'
 	})),
@@ -1061,6 +1184,7 @@ describe('TSK-0a6680 the sweep can see a household: person 2 sees their own, and
 			await ENTRIES['/schedule page load']!(s),
 			await ENTRIES['/loans page load']!(s),
 			await ENTRIES['/expenses page load']!(s),
+			await ENTRIES['/goals page load']!(s),
 			await ENTRIES['/checkin/history page load']!(s),
 			await ENTRIES['/calendar.ics GET']!(s),
 			await ENTRIES['/settings/backup/download GET']!(s)
@@ -1069,11 +1193,12 @@ describe('TSK-0a6680 the sweep can see a household: person 2 sees their own, and
 		expect(seen[0]).toContain(PERSON_2.rent.name);
 		expect(seen[1]).toContain(PERSON_2.card.name);
 		expect(seen[2]).toContain(PERSON_2.expense.note);
-		expect(seen[5]).toContain(PERSON_2.pay.name);
+		expect(seen[3]).toContain(PERSON_2.goal.name);
+		expect(seen[6]).toContain(PERSON_2.pay.name);
 		expect(leaks(seen.join('\n'), theirs)).toEqual([]);
 		expect(own.length).toBeGreaterThan(20);
 		// The calendar file carries person 2's own paydays (and none of person 1's).
-		const calendar = seen[4]!;
+		const calendar = seen[5]!;
 		for (const payday of ['20261127', '20261211', '20261225']) expect(calendar).toContain(payday);
 		for (const payday of ['20261120', '20261204', '20261218'])
 			expect(calendar).not.toContain(payday);

@@ -12,6 +12,7 @@ import { safeToSpend } from '../src/lib/domain/safeToSpend.ts';
 import { expand } from '../src/lib/domain/schedule.ts';
 import { dateText, moneyText } from '../src/lib/format.ts';
 import { BALANCE, CURRENCY, householdItems, todayNow, yesterday } from './support/household.ts';
+import { openBalanceBox } from './support/boxes.ts';
 
 /*
  * Loans, run once on a phone (the `loans` project) after the journey and the check-in and before the
@@ -58,10 +59,7 @@ const visaProjection = (balance: number) =>
 async function saveBalance(page: Page, amount: string, asOf: CalDate) {
 	await page.goto('/');
 	await page.waitForLoadState('networkidle'); // the form is safe to use once the page has hydrated
-	const form = page.locator('#update-balance');
-	if (!(await form.evaluate((el: HTMLDetailsElement) => el.open))) {
-		await form.locator('summary').click();
-	}
+	const form = await openBalanceBox(page);
 	await form.getByLabel('Balance in your account').fill(amount);
 	await form.getByLabel('True on').fill(asOf);
 	// The save must reach the server before the test moves on: "based-on" is already on the page,

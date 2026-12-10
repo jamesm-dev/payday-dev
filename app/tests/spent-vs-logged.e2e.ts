@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './support/test.ts';
+import { openExpenseBox, openBalanceBox } from './support/boxes.ts';
 import { formatMinor, parseMinor } from '../src/lib/domain/money.ts';
 import { dateText, moneyText } from '../src/lib/format.ts';
 import {
@@ -37,7 +38,8 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 
 async function logFromHome(page: Page, amount: string, note: string) {
 	await page.goto('/');
-	await page.getByLabel('Add an expense', { exact: true }).fill(amount);
+	await openExpenseBox(page);
+	await page.getByLabel('Amount', { exact: true }).fill(amount);
 	await page.getByLabel(/^What was it for\?/).fill(note);
 	await page.getByRole('button', { name: 'Add', exact: true }).click();
 	await expect(page.getByRole('status').filter({ hasText: 'Expense added.' })).toBeVisible();
@@ -140,15 +142,13 @@ test.describe
 			await rows.first().click();
 			await page.getByText('Remove this expense', { exact: true }).click();
 			await page.getByRole('button', { name: 'Yes, remove it' }).click();
-			await expect(page).toHaveURL(/\/$/);
+			// Removed in its box over the list, the list loads again, without it.
+			await expect(page).toHaveURL(/\/expenses$/);
 			await page.goto('/expenses');
 		}
 		await page.goto('/');
 		await page.waitForLoadState('networkidle');
-		const form = page.locator('#update-balance');
-		if (!(await form.evaluate((el: HTMLDetailsElement) => el.open))) {
-			await form.locator('summary').click();
-		}
+		const form = await openBalanceBox(page);
 		await form.getByLabel('Balance in your account').fill(BALANCE);
 		await form.getByLabel('True on').fill(today());
 		const saved = page.waitForResponse(

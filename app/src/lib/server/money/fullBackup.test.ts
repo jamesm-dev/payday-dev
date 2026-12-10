@@ -37,6 +37,7 @@ import {
 } from './fullBackup.ts';
 import { computeSafe } from './home.ts';
 import { seedHousehold } from './seed.ts';
+import { STARTER_TAGS } from './tags.ts';
 
 const NOW = new Date('2026-10-31T12:00:00Z');
 
@@ -185,7 +186,7 @@ describe('TSK-F3FBD8 the backup file holds the budget and nothing that signs in'
 		const doc = JSON.parse(backupText(await exportBackup(db, 1, NOW)));
 		expect(doc).toMatchObject({
 			format: 'payday-backup',
-			version: 4,
+			version: 5,
 			exportedAt: '2026-10-31T12:00:00.000Z',
 			settings: { currency: 'USD', timeZone: 'UTC', setupStep: null, reminderTime: '07:30' }
 		});
@@ -410,7 +411,7 @@ describe('TSK-2FB11D a file that is not a usable backup is refused in words, and
 		[
 			'a newer version',
 			await withDoc((d) => {
-				d.version = 5;
+				d.version = 6;
 			}),
 			/newer version/
 		],
@@ -646,7 +647,7 @@ describe('TSK-86C4B3 the committed fixture restores to the number it was made wi
 		expect(c.state).toBe('ready');
 		expect(c.state === 'ready' && c.result.amount).toBe(expected.safeToSpendMinor);
 		// The fixture is a version 1 file, and a restore writes version 2, so the re-export cannot be
-		// the same bytes. It must be exactly the version 4 form of the same file: the version bumped,
+		// the same bytes. It must be exactly the version 5 form of the same file: the version bumped,
 		// every schedule item given `ruleDay2` (null: version 1 had no such rule) right after
 		// `ruleDay`, and `isMainPay` right after `optional` (true for the lowest-id every-14-days
 		// income, which is the migration's rule; false for the rest), `paidParts` (none) right after
@@ -660,23 +661,62 @@ describe('TSK-86C4B3 the committed fixture restores to the number it was made wi
 		const rest = { ...v1 };
 		delete rest.format;
 		delete rest.version;
+		// Version 5 (ADR-0031, ADR-0032, ADR-0036): the starter tags right after `accounts`, made at
+		// the file's time; `tagIds` after `isMainPay` (General, id 1, on every bill and loan payment,
+		// none on pay) and after each expense's `spentOn`; `savedMinor` null after `loggedMinor`;
+		// no goals, last; and a bill an open loan is linked to reads as a loan payment.
+		const starter = STARTER_TAGS.map((name, i) => ({ id: i + 1, name, createdAt: v1.exportedAt }));
+		const linked = new Set(
+			v1.loans
+				.filter((l: { closedAt: string | null }) => l.closedAt === null)
+				.map((l: { scheduleItemId: number | null }) => l.scheduleItemId)
+		);
 		const v2 = {
 			format,
-			version: 4,
+			version: 5,
 			backupId,
 			...Object.fromEntries(
 				Object.entries(rest).flatMap(([k, v]) => [
 					[k, v],
+					...(k === 'accounts' ? [['tags', starter]] : []),
 					...(k === 'paidMarks' ? [['paidParts', []]] : []),
-					...(k === 'paymentConfirmations' ? [['carryPayments', []]] : [])
+					...(k === 'paymentConfirmations' ? [['carryPayments', []]] : []),
+					...(k === 'loanBalances'
+						? [
+								['goals', []],
+								['goalEntries', []]
+							]
+						: [])
 				])
 			),
-			scheduleItems: v1.scheduleItems.map((i: Record<string, unknown>) =>
-				Object.fromEntries(
-					Object.entries(i).flatMap(([k, v]) => [
+			scheduleItems: v1.scheduleItems.map((i: Record<string, unknown>) => {
+				const kind = i.kind === 'bill' && linked.has(i.id) ? 'loan-payment' : i.kind;
+				return Object.fromEntries(
+					Object.entries({ ...i, kind }).flatMap(([k, v]) => [
 						[k, v],
 						...(k === 'ruleDay' ? [['ruleDay2', null]] : []),
-						...(k === 'optional' ? [['isMainPay', i === firstPay]] : [])
+						...(k === 'optional'
+							? [
+									['isMainPay', i === firstPay],
+									['tagIds', kind === 'income' ? [] : [1]]
+								]
+							: [])
+					])
+				);
+			}),
+			expenses: v1.expenses.map((e: Record<string, unknown>) =>
+				Object.fromEntries(
+					Object.entries(e).flatMap(([k, v]) => [
+						[k, v],
+						...(k === 'spentOn' ? [['tagIds', [1]]] : [])
+					])
+				)
+			),
+			checkIns: v1.checkIns.map((c: Record<string, unknown>) =>
+				Object.fromEntries(
+					Object.entries(c).flatMap(([k, v]) => [
+						[k, v],
+						...(k === 'loggedMinor' ? [['savedMinor', null]] : [])
 					])
 				)
 			),
@@ -971,7 +1011,7 @@ describe('TSK-258eac TSK-125906 a backup belongs to one person: theirs only, and
 		const before = await budgetOf(db, 1);
 		const other = await budgetOf(db, 2);
 		const text = backupText(await exportBackup(db, 1, NOW));
-		expect(JSON.parse(text).version).toBe(4);
+		expect(JSON.parse(text).version).toBe(5);
 		await restoreBackup(db, 1, text);
 		expect(byPlace(await budgetOf(db, 1))).toEqual(byPlace(before));
 		expect(await budgetOf(db, 2)).toEqual(other);
@@ -1001,7 +1041,7 @@ describe('TSK-258eac TSK-125906 a backup belongs to one person: theirs only, and
 			await restoreBackup(target, 2, JSON.stringify(file));
 			const got = await exportBackup(target, 2, NOW);
 			expect(got.scheduleItems.length).toBe(doc.scheduleItems.length);
-			expect(got.version).toBe(4);
+			expect(got.version).toBe(5);
 		}
 		// The committed version 2 fixture (no marker) restores too.
 		const fixture = readFileSync(new URL('../db/fixtures/backup-v2.json', import.meta.url), 'utf8');
@@ -1016,7 +1056,7 @@ describe('TSK-258eac TSK-125906 a backup belongs to one person: theirs only, and
 		const db = await freshDb();
 		await db.insert(owner).values(ownerRow(1));
 		const doc = await exportBackup(db, 1, NOW);
-		expect(doc.version).toBe(4);
+		expect(doc.version).toBe(5);
 		expect(doc.backupId).toBeTypeOf('string');
 		for (const key of [
 			'accounts',

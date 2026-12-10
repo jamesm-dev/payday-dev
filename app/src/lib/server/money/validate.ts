@@ -13,7 +13,14 @@ import {
 import type { Minor } from '#lib/domain/money.ts';
 import { expand, type Item, type ItemKind, type Rule } from '#lib/domain/schedule.ts';
 import { CURRENCIES, isCurrency, type Currency } from '#lib/format.ts';
-import { checkAmount, checkDate, text, type Checked, type Problems } from '#lib/checks.ts';
+import {
+	checkAmount,
+	checkDate,
+	readTagNames,
+	text,
+	type Checked,
+	type Problems
+} from '#lib/checks.ts';
 
 // The expense checks and the basic field checks live in a shared module (ADR-0029); every existing
 // import from here keeps working.
@@ -187,15 +194,23 @@ export function checkItemFields(
 
 export const MAX_GROUP = 30;
 
-export type LabelInput = { group: string | null; optional: boolean };
+export type LabelInput = { group: string | null; optional: boolean; tags: string[] };
 
-/** A bill's group and optional mark, from the same form as its other fields. Both may be left out. */
+/**
+ * A bill's or loan payment's group, optional mark and tags, from the same form as its other fields.
+ * All may be left out; no tags saves as General (ADR-0031).
+ */
 export function checkLabels(form: Record<string, unknown>): Checked<LabelInput> {
+	const problems: Record<string, string> = {};
 	const group = text(form.group).replace(/\s+/g, ' ');
-	if (group.length > MAX_GROUP) {
-		return { ok: false, problems: { group: `Keep the group under ${MAX_GROUP} letters.` } };
-	}
-	return { ok: true, value: { group: group || null, optional: form.optional === 'yes' } };
+	if (group.length > MAX_GROUP) problems.group = `Keep the group under ${MAX_GROUP} letters.`;
+	const tags = readTagNames(form.tags);
+	if (!tags.ok) problems.tags = tags.problems.tags;
+	if (Object.keys(problems).length > 0 || !tags.ok) return { ok: false, problems };
+	return {
+		ok: true,
+		value: { group: group || null, optional: form.optional === 'yes', tags: tags.value }
+	};
 }
 
 /** Returns the item's last date, or an error when it would end before it began. */

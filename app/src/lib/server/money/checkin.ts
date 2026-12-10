@@ -20,7 +20,7 @@ import {
 } from '#lib/domain/checkin.ts';
 import { parseCalDate, type CalDate } from '#lib/domain/dates.ts';
 import { cardPurchases } from '#lib/domain/loans.ts';
-import { add, minor, sum, type Minor } from '#lib/domain/money.ts';
+import { add, minor, sub, sum, type Minor } from '#lib/domain/money.ts';
 import type { CarryAnswer, Item, Occurrence, PaidMark, PaidPart } from '#lib/domain/schedule.ts';
 import { lockOwner } from '#lib/server/db/lock.ts';
 import type { Db } from '#lib/server/db/open.ts';
@@ -34,6 +34,7 @@ import {
 	type LoanExpectation
 } from './loans.ts';
 import { countingExpenses } from './expenses.ts';
+import { countingDeposits } from './goalDeposits.ts';
 import {
 	ensureAccount,
 	latestFinishedAnswers,
@@ -556,12 +557,16 @@ export async function saveBalanceStep(
 			payLanded: payLanded(row),
 			paid: [...asked, ...subtracted]
 		});
+		// Put into goals since the last balance (ADR-0032): moved to savings, so it left the account
+		// without being spent. Read now, with the bank figure, which it is already out of.
+		const saved = (await countingDeposits(tx, ownerId)).total;
 		await setStep(tx, id, 'balance', 'spending', {
 			balanceMinor: balance,
 			// The moment the bank figure was read: finishing stamps the account's balance with it.
 			balanceReadAt: nowIso(now),
 			expectedMinor: expected,
-			spentMinor: spentSince(expected, balance),
+			savedMinor: saved > 0 ? saved : null,
+			spentMinor: sub(spentSince(expected, balance), saved),
 			asOf: ctx.plan.today
 		});
 	});
@@ -688,7 +693,10 @@ export async function savePayments(
 			(await listLoans(tx, ownerId)).length > 0 ? 'loans' : 'finish',
 			{
 				expectedMinor: settled.expected,
-				spentMinor: spentSince(settled.expected, minor(row.balanceMinor ?? 0))
+				spentMinor: sub(
+					spentSince(settled.expected, minor(row.balanceMinor ?? 0)),
+					minor(row.savedMinor ?? 0)
+				)
 			}
 		);
 	});
@@ -737,9 +745,15 @@ async function answersChanged(
 	});
 }
 
-/** The account's own spending: what should be there, less what is. Card purchases come on top. */
+/**
+ * The account's own spending: what should be there, less what is, less what was moved to savings for
+ * goals (ADR-0032). Card purchases come on top.
+ */
 const accountSpent = (row: CheckInRow): Minor =>
-	spentSince(minor(row.expectedMinor ?? 0), minor(row.balanceMinor ?? 0));
+	sub(
+		spentSince(minor(row.expectedMinor ?? 0), minor(row.balanceMinor ?? 0)),
+		minor(row.savedMinor ?? 0)
+	);
 
 /** Spending that went on a card and never touched the account: the part of `spent` above it. */
 export const cardSpentOf = (row: CheckInRow): Minor =>

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from './support/test.ts';
 import { ITEM_ID, todayNow } from './support/household.ts';
+import { openBalanceBox } from './support/boxes.ts';
 
 /*
  * Read-only checks of the home, plan and schedule screens: page headers, tappable rows, section
@@ -125,23 +126,21 @@ test.describe('the bills list', () => {
 });
 
 test.describe('a field and its button', () => {
-	test('the balance panel on Home: aligned on a laptop, stacked on a phone', async ({ page }) => {
+	test('the "Update my balance" box on Home: its fields stacked, at the same left edge', async ({
+		page
+	}) => {
+		await page.emulateMedia({ reducedMotion: 'reduce' }); // measured still, not sliding in
 		await page.goto('/');
-		await page
-			.locator('details#update-balance')
-			.evaluate((d: HTMLDetailsElement) => (d.open = true));
-		// Opened, the full date picker takes the plain date box's place: measure once it has.
-		await expect(page.locator('#update-balance .datefield.formatted')).toBeVisible();
-		const input = await box(page.locator('#balance-amount'));
-		const date = await box(page.locator('#balance-asOf'));
-		const save = await box(page.getByRole('button', { name: 'Save balance' }));
-		if (isPhone(page)) {
-			expect(save.y).toBeGreaterThanOrEqual(date.y + date.height - 1);
-			expect(date.y).toBeGreaterThanOrEqual(input.y + input.height - 1);
-		} else {
-			expect(Math.abs(save.y + save.height - (input.y + input.height))).toBeLessThanOrEqual(1);
-			expect(Math.abs(save.y + save.height - (date.y + date.height))).toBeLessThanOrEqual(1);
-		}
+		await page.waitForLoadState('networkidle');
+		const balance = await openBalanceBox(page);
+		// The full date picker takes the plain date box's place: measure once it has.
+		await expect(balance.locator('.datefield.formatted')).toBeVisible();
+		const input = await box(balance.locator('#balance-amount'));
+		const date = await box(balance.locator('#balance-asOf'));
+		const save = await box(balance.getByRole('button', { name: 'Save balance' }));
+		expect(date.y).toBeGreaterThanOrEqual(input.y + input.height - 1);
+		expect(save.y).toBeGreaterThanOrEqual(date.y + date.height - 1);
+		expect(Math.abs(input.x - date.x)).toBeLessThanOrEqual(1);
 	});
 
 	test('"Change one payment" and "Stop this" on an item', async ({ page }) => {

@@ -16,7 +16,8 @@ export const FLASH_MESSAGES = {
 	'payment-changed': 'Payment changed.',
 	'payment-undone': "Back to the schedule's date and amount.",
 	// "I got my pay early" on the payday update's first page.
-	'pay-moved': 'Your pay is moved to today. Today is payday.',
+	'pay-moved':
+		'This pay is moved to today, so today is payday. Your later paydays stay as they are.',
 	'marked-paid': 'Marked paid early.',
 	'marked-unpaid': 'Paid early mark taken off.',
 	'loan-added': 'Loan added.',
@@ -26,6 +27,18 @@ export const FLASH_MESSAGES = {
 	'offline-sent': 'Saved what you logged while offline.',
 	'expense-changed': 'Expense changed.',
 	'expense-removed': 'Expense removed.',
+	// Settings › Tags (ADR-0031).
+	'tag-added': 'Tag added.',
+	'tag-renamed': 'Tag renamed.',
+	'tag-removed': 'Tag removed. It is off its bills and expenses now. Their other tags stay.',
+	// Goals (ADR-0032).
+	'goal-added': 'Goal added.',
+	'goal-removed': 'Goal removed.',
+	'goal-reached': 'Marked reached. Well done!',
+	'goal-reopened': 'Back to saving for it.',
+	'goal-deposit': 'Put in, and taken off your number. Move the money to your savings now.',
+	'goal-withdrawal': 'Taken out of your goal.',
+	'goal-entry-removed': 'Entry removed.',
 	'data-erased': 'Your budget was deleted. Set up Payday again from the start.',
 	'account-deleted':
 		'Your account was deleted. Your budget, email, password and passkeys are gone from Payday.',

@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { checkBalance, checkDate, checkExpense } from '#lib/server/money/validate.ts';
 import { addExpense, addExpenseOnce } from '#lib/server/money/expenses.ts';
+import { TagRefused } from '#lib/server/money/tags.ts';
 import { isClientId } from '#lib/checks.ts';
 import { setFlash } from '#lib/server/flash.ts';
 import { signUpOpen } from '#lib/server/auth/signUp.ts';
@@ -71,7 +72,11 @@ export const actions: Actions = {
 		redirect(303, '/');
 	},
 
-	/** The quick-add form: an amount, what it was for, and the day (today unless changed). */
+	/**
+	 * The quick-add form: an amount, what it was for, the day (today unless changed) and its tags by
+	 * name; a new name becomes a tag, and none saves as General (expenses.ts). An expense queued on a
+	 * phone before tags existed has none, and gets General.
+	 */
 	expense: async ({ request, locals, cookies }) => {
 		const ownerId = requireOwner(locals);
 		const db = await getDb();
@@ -79,7 +84,8 @@ export const actions: Actions = {
 		const values = {
 			amount: String(form.amount ?? ''),
 			note: String(form.note ?? ''),
-			date: String(form.date ?? '')
+			date: String(form.date ?? ''),
+			tags: String(form.tags ?? '')
 		};
 		const now = new Date();
 		// Sent by the home screen's script, or from the phone's queue once the signal is back, with an
@@ -92,8 +98,13 @@ export const actions: Actions = {
 		}
 		const checked = checkExpense(form, ownerToday(await getOwner(db, ownerId), now));
 		if (!checked.ok) return fail(400, { expense: { values, problems: checked.problems } });
-		if (clientId === undefined) await addExpense(db, ownerId, checked.value, now);
-		else await addExpenseOnce(db, ownerId, checked.value, clientId, now);
+		try {
+			if (clientId === undefined) await addExpense(db, ownerId, checked.value, now);
+			else await addExpenseOnce(db, ownerId, checked.value, clientId, now);
+		} catch (e) {
+			if (!(e instanceof TagRefused)) throw e;
+			return fail(400, { expense: { values, problems: { tags: e.message } } });
+		}
 		setFlash(cookies, form.queued === 'yes' ? 'offline-sent' : 'expense-added');
 		redirect(303, '/');
 	},

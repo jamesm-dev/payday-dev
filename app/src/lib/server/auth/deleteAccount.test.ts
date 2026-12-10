@@ -67,6 +67,13 @@ async function person(id: number) {
 	await db.execute(
 		sql`insert into payday.carry_payment (owner_id, check_in_id, item_id, source_date, amount_minor) select ${id}, min(c.id), min(s.id), '2027-01-01', 100 from payday.check_in c, payday.schedule_item s where c.owner_id = ${id} and s.account_id in (select id from payday.account where owner_id = ${id})`
 	);
+	// A goal with a deposit in it (Phase 15); the restored file gave the tags and their links.
+	await db.execute(
+		sql`insert into payday.goal (owner_id, name, target_minor) values (${id}, ${`Goal ${id}`}, 100000)`
+	);
+	await db.execute(
+		sql`insert into payday.goal_entry (owner_id, goal_id, kind, amount_minor, on_day, logged_at) select ${id}, id, 'deposit', 500, '2026-11-16', '2026-11-16T12:00:00.000Z' from payday.goal where owner_id = ${id}`
+	);
 	await addPasskey(
 		db,
 		id,
@@ -128,6 +135,9 @@ type Ids = {
 	checkIns: Sql[];
 	loans: Sql[];
 	sessions: Sql[];
+	tags: Sql[];
+	expenses: Sql[];
+	goals: Sql[];
 	accountKey: string;
 };
 
@@ -209,6 +219,29 @@ const TABLES: Record<string, { kind: Kind; tied: (i: Ids) => Sql }> = {
 		tied: (i) =>
 			sql`select count(*) from payday.loan_balance where loan_id in (${inList(i.loans)}) or check_in_id in (${inList(i.checkIns)})`
 	},
+	tag: {
+		kind: 'owner-keyed',
+		tied: (i) => sql`select count(*) from payday.tag where owner_id = ${i.owner}`
+	},
+	item_tag: {
+		kind: 'child of an owner-keyed row',
+		tied: (i) =>
+			sql`select count(*) from payday.item_tag where item_id in (${inList(i.items)}) or tag_id in (${inList(i.tags)})`
+	},
+	expense_tag: {
+		kind: 'child of an owner-keyed row',
+		tied: (i) =>
+			sql`select count(*) from payday.expense_tag where expense_id in (${inList(i.expenses)}) or tag_id in (${inList(i.tags)})`
+	},
+	goal: {
+		kind: 'owner-keyed',
+		tied: (i) => sql`select count(*) from payday.goal where owner_id = ${i.owner}`
+	},
+	goal_entry: {
+		kind: 'owner-keyed',
+		tied: (i) =>
+			sql`select count(*) from payday.goal_entry where owner_id = ${i.owner} or goal_id in (${inList(i.goals)})`
+	},
 	one_time_slot: {
 		kind: 'keyed by session',
 		tied: (i) =>
@@ -247,6 +280,9 @@ async function idsOf(ownerId: number): Promise<Ids> {
 		checkIns: list(await all(sql`select id from payday.check_in where owner_id = ${ownerId}`)),
 		loans: list(await all(sql`select id from payday.loan where owner_id = ${ownerId}`)),
 		sessions: list(await all(sql`select id from payday.session where owner_id = ${ownerId}`)),
+		tags: list(await all(sql`select id from payday.tag where owner_id = ${ownerId}`)),
+		expenses: list(await all(sql`select id from payday.expense where owner_id = ${ownerId}`)),
+		goals: list(await all(sql`select id from payday.goal where owner_id = ${ownerId}`)),
 		accountKey: accountKeyOf(EMAIL(ownerId))
 	};
 }

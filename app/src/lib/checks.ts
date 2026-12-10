@@ -67,11 +67,46 @@ export const MAX_NOTE = 60;
 /** 10,000,000.00: far beyond one outing's spending, well inside what integers hold exactly. */
 export const MAX_EXPENSE_MINOR = 1_000_000_000;
 
-export type ExpenseInput = { amount: Minor; note: string | null; spentOn: CalDate };
+export type ExpenseInput = {
+	amount: Minor;
+	note: string | null;
+	spentOn: CalDate;
+	/**
+	 * The tags it was given (ADR-0031), as names; empty for none chosen, which the server saves as
+	 * General. Missing in an expense a phone queued before tags existed, which gets General too.
+	 */
+	tags?: string[];
+};
+
+/** The longest a tag's name may be, in characters. */
+export const MAX_TAG = 30;
+/** The most tags one bill or expense carries. */
+export const MAX_TAGS_ON_ONE = 10;
 
 /**
- * The fields of the log-an-expense form: `amount`, `date` (the day it was spent) and an optional
- * `note` saying what it was for. The day cannot be after the owner's `today`.
+ * Tags as the tag field sends them (ADR-0031): names with commas between them, "Food, Fun". Each is
+ * trimmed with its inner spaces made single; empty ones are dropped, and a name given twice in any
+ * case counts once, as first spelled. None at all is fine: the server then saves General.
+ */
+export function readTagNames(raw: unknown): Checked<string[]> {
+	const names: string[] = [];
+	for (const part of text(raw).split(',')) {
+		const name = part.trim().replace(/\s+/g, ' ');
+		if (!name || names.some((n) => n.toLowerCase() === name.toLowerCase())) continue;
+		if (name.length > MAX_TAG) {
+			return { ok: false, problems: { tags: `Keep each tag to ${MAX_TAG} letters or fewer.` } };
+		}
+		names.push(name);
+		if (names.length > MAX_TAGS_ON_ONE) {
+			return { ok: false, problems: { tags: `Use ${MAX_TAGS_ON_ONE} tags or fewer.` } };
+		}
+	}
+	return { ok: true, value: names };
+}
+
+/**
+ * The fields of the log-an-expense form: `amount`, `date` (the day it was spent), an optional
+ * `note` saying what it was for, and its `tags`. The day cannot be after the owner's `today`.
  */
 export function checkExpense(form: Record<string, unknown>, today: CalDate): Checked<ExpenseInput> {
 	const problems: Problems = {};
@@ -89,8 +124,16 @@ export function checkExpense(form: Record<string, unknown>, today: CalDate): Che
 		problems.date = 'That day has not happened yet. Choose today or an earlier day.';
 	}
 
-	if (Object.keys(problems).length > 0 || !amount.ok || !date.ok) return { ok: false, problems };
-	return { ok: true, value: { amount: amount.value, note: note || null, spentOn: date.value } };
+	const tags = readTagNames(form.tags);
+	if (!tags.ok) problems.tags = tags.problems.tags;
+
+	if (Object.keys(problems).length > 0 || !amount.ok || !date.ok || !tags.ok) {
+		return { ok: false, problems };
+	}
+	return {
+		ok: true,
+		value: { amount: amount.value, note: note || null, spentOn: date.value, tags: tags.value }
+	};
 }
 
 /**
