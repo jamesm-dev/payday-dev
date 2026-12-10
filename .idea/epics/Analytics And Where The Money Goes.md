@@ -52,6 +52,11 @@ the page says so in one plain line.
 > - Six months of occurrences per request could break the server budget. Early warning:
 >   `performance.test.ts`; the totals are computed once per request, never per chart.
 
+> [!note] Amended 2026-12-07: where Analytics sits on a phone
+> The owner kept the phone's tab bar at five: Home, Bills, Goals, Loans and More. On a phone,
+> Analytics goes in the drawer that More opens, after Plan and Update. On the laptop's sidebar it
+> sits after Goals, as the criterion says. See [[Savings Goals And Deposits]].
+
 ## Related
 
 - Theme: [[Seeing And Steering The Money]]

@@ -62,6 +62,12 @@ come only from `tokens.css`.
 >   the balance being right; the goal then overstates what is saved. The goal says "moved to
 >   savings" so the step is clear.
 
+> [!note] Amended 2026-12-07: the phone's menu
+> The owner settled the tab bar risk above. On a phone it holds five, in this order: Home, Bills,
+> Goals, Loans, and More, which opens a drawer with Plan and Update (Analytics joins them once it is
+> built). The laptop's sidebar keeps every section, Goals after Loans. The tab bar never grows to
+> seven.
+
 ## Related
 
 - Theme: [[Seeing And Steering The Money]]

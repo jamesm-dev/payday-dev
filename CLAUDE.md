@@ -144,6 +144,10 @@ Conventions the code relies on:
 - Nothing is kept in memory between requests: on Netlify each one may be a fresh function.
 - Once a migration has run on Supabase, it is never edited; changes go in a new one.
 - Colours, type and spacing come only from `app/src/lib/styles/tokens.css`.
+- A short form opens in a box over the page (`#lib/ui/Modal.svelte`): a few fields that fit one
+  phone screen, like Add an expense, Paid early, Confirm it is you and Change your email. A form
+  with many fields is a page of its own with its own address, like `/schedule/[id]/edit` and
+  `/schedule/new/[kind]`. Either way it works without JavaScript (the owner's rule, 2026-12-07).
 - Test names carry their `TSK-` id.
 
 The `/work-on` profile is [.claude/team/stack.md](.claude/team/stack.md).

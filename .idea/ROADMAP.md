@@ -724,6 +724,10 @@ number went down by ₱2,000; it says ₱18,000 to go."
 > - Tagging turns into a chore, against [[Tracking Without Willpower]].
 > - The phone's tab bar grows from five tabs to seven.
 
+> [!note] Amended 2026-12-07
+> The owner kept the phone's tab bar at five: Home, Bills, Goals, Loans, and More, which opens a
+> drawer with Plan and Update. The laptop's sidebar keeps every section.
+
 **Non-goals.** Several tags per item, limits or alerts per tag, goals shared between people, and
 goal money kept in the main account.
 
