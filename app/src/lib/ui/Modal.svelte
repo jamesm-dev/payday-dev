@@ -5,7 +5,9 @@
 
 	/*
 	 * A form over the page: centred on a laptop, a sheet that slides up from the bottom on a phone.
-	 * A <dialog>: shown, focus moves into it and stays there, Escape closes it, the page behind
+	 * For short forms only, a few fields that fit one phone screen (Add an expense, Paid early,
+	 * Confirm it is you); a form with many fields is a page of its own, like `/schedule/[id]/edit`
+	 * (CLAUDE.md, the owner's rule of 2026-12-07). A <dialog>: shown, focus moves into it and stays there, Escape closes it, the page behind
 	 * cannot be reached or scrolled, and focus goes back to what opened it.
 	 *
 	 * The page decides when it is open (`open`) and hears when the person closes it (`onclose`: the
@@ -46,8 +48,12 @@
 			// Opened by the server, it is shown but not modal: show it again as a modal now.
 			if (dialog.open) dialog.close();
 			dialog.showModal();
-			// A refused save: straight to the first field to correct.
-			dialog.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+			// A refused save: straight to the first field to correct. Otherwise to the field marked
+			// `data-autofocus`, if there is one: the one the box is for.
+			(
+				dialog.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+				dialog.querySelector<HTMLElement>('[data-autofocus]')
+			)?.focus();
 		} else if (dialog.open) {
 			dialog.close();
 		}

@@ -1,16 +1,18 @@
 import { expect, test, type Page } from './support/test.ts';
 import { SIGNED_OUT } from './support/auth.ts';
+import { mainNav, moreTab } from './support/nav.ts';
 
 /*
  * Read-only checks of the main navigation, on every project: a left sidebar from 48rem (768px) up and a
- * tab bar along the bottom below it. The journey has finished setup by now, so the owner is signed
- * in with a finished household. Nothing here changes anything.
+ * tab bar along the bottom below it. The sidebar has every section; the tab bar has Home, Bills,
+ * Goals and Loans, and More, which opens a drawer with Plan and Update (the owner's order,
+ * 2026-12-07). The journey has finished setup by now, so the owner is signed in with a finished
+ * household. Nothing here changes anything.
  */
 
 const WIDE_FROM = 768;
 const PAGES = ['/', '/plan', '/checkin', '/schedule', '/loans', '/settings'];
 
-const mainNav = (page: Page) => page.getByRole('navigation', { name: 'Main' });
 const isWide = (page: Page) => (page.viewportSize()?.width ?? 0) >= WIDE_FROM;
 
 async function expectNoSidewaysScroll(page: Page) {
@@ -23,14 +25,23 @@ async function expectNoSidewaysScroll(page: Page) {
 
 test.describe('the main navigation: what it holds', () => {
 	for (const path of PAGES) {
-		test(`${path} has one Main landmark with the five sections`, async ({ page }) => {
+		test(`${path} has one Main landmark with the six sections`, async ({ page }) => {
 			await page.goto(path);
 			await expect(mainNav(page)).toHaveCount(1);
-			for (const name of ['Home', 'Plan', 'Update', 'Bills', 'Loans']) {
+			const wide = isWide(page);
+			for (const name of ['Home', 'Bills', 'Loans', 'Goals']) {
+				await expect(mainNav(page).getByRole('link', { name, exact: true })).toBeVisible();
+			}
+			// Plan and Update: in the sidebar on a laptop; on a phone, under More.
+			await expect(moreTab(page)).toBeVisible({ visible: !wide });
+			if (!wide) {
+				await expect(mainNav(page).getByRole('link', { name: 'Plan', exact: true })).toBeHidden();
+				await moreTab(page).click();
+			}
+			for (const name of ['Plan', 'Update']) {
 				await expect(mainNav(page).getByRole('link', { name, exact: true })).toBeVisible();
 			}
 			// The brand and Settings are the sidebar's; the tab bar leaves them out.
-			const wide = isWide(page);
 			await expect(mainNav(page).getByRole('link', { name: 'Payday', exact: true })).toBeVisible({
 				visible: wide
 			});
@@ -42,8 +53,129 @@ test.describe('the main navigation: what it holds', () => {
 
 	test('lists the sections in order, and leaves the icons out of the names', async ({ page }) => {
 		await page.goto('/plan');
-		const names = await mainNav(page).locator('ul a').allInnerTexts();
-		expect(names.map((n) => n.trim())).toEqual(['Home', 'Plan', 'Update', 'Bills', 'Loans']);
+		// A drawer row's first line is its name; its second says what the page is for.
+		const shown = async () =>
+			(await mainNav(page).locator('ul a:visible, summary:visible').allInnerTexts()).map(
+				(n) => n.trim().split('\n')[0]
+			);
+		if (isWide(page)) {
+			expect(await shown()).toEqual(['Home', 'Plan', 'Update', 'Bills', 'Loans', 'Goals']);
+		} else {
+			expect(await shown()).toEqual(['Home', 'Bills', 'Goals', 'Loans', 'More']);
+			await moreTab(page).click();
+			expect(await shown()).toEqual(['Home', 'Bills', 'Goals', 'Loans', 'More', 'Plan', 'Update']);
+		}
+	});
+
+	test('on a phone, More opens a drawer with Plan and Update; Escape or a tap beside closes it', async ({
+		page
+	}) => {
+		test.skip(isWide(page), 'the sidebar shows every section');
+		await page.emulateMedia({ reducedMotion: 'reduce' }); // measured still, not sliding up
+		await page.goto('/schedule');
+		await page.waitForLoadState('networkidle');
+		const drawer = mainNav(page).locator('.drawer');
+		await expect(drawer).toBeHidden();
+		await moreTab(page).click();
+		await expect(drawer).toBeVisible();
+		// Just above the tab bar, the full width of the screen.
+		const sheet = (await drawer.boundingBox())!;
+		const bar = (await mainNav(page).locator('.tabs').boundingBox())!;
+		expect(Math.abs(sheet.y + sheet.height - bar.y)).toBeLessThanOrEqual(1);
+		expect(Math.round(sheet.width)).toBe(page.viewportSize()!.width);
+
+		await page.keyboard.press('Escape');
+		await expect(drawer).toBeHidden();
+		await expect(moreTab(page)).toBeFocused();
+
+		await moreTab(page).click();
+		await page.mouse.click(sheet.x + sheet.width / 2, sheet.y / 2);
+		await expect(drawer).toBeHidden();
+
+		// A section in it opens, closes the drawer, and More shows as the current tab.
+		await moreTab(page).click();
+		await mainNav(page).getByRole('link', { name: 'Update', exact: true }).click();
+		await expect(page).toHaveURL(/\/checkin$/);
+		await expect(drawer).toBeHidden();
+		await expect(moreTab(page)).toHaveClass(/here/);
+
+		// Each row is the page's name, with what it is for read as its description.
+		await moreTab(page).click();
+		const plan = mainNav(page).getByRole('link', { name: 'Plan', exact: true });
+		await expect(plan).toHaveAccessibleDescription('What each paycheck pays, payday by payday');
+	});
+
+	test('on a phone, the five tabs have the same icon over the same name, in one line, and Goals sits on an orange shape rising out of the bar', async ({
+		page
+	}) => {
+		test.skip(isWide(page), 'the sidebar has no tab bar');
+		await page.goto('/schedule');
+		const nav = (await mainNav(page).boundingBox())!;
+		const bar = (await mainNav(page).locator('.tabs').boundingBox())!;
+		const tabs = [
+			...['Home', 'Bills', 'Goals', 'Loans'].map((name) =>
+				mainNav(page).getByRole('link', { name, exact: true })
+			),
+			moreTab(page)
+		];
+		const looks = [];
+		for (const tab of tabs) {
+			const icon = (await tab.locator('.icon').boundingBox())!;
+			const label = tab.locator('.label');
+			const name = (await label.boundingBox())!;
+			// Its icon over its name, both centred on the tab.
+			expect(icon.y + icon.height).toBeLessThanOrEqual(name.y + 1);
+			expect(Math.abs(icon.x + icon.width / 2 - (name.x + name.width / 2))).toBeLessThanOrEqual(1);
+			looks.push({
+				iconTop: Math.round(icon.y),
+				iconSize: Math.round(icon.width),
+				nameTop: Math.round(name.y),
+				nameSize: await label.evaluate((el) => getComputedStyle(el).fontSize)
+			});
+		}
+		// The same size, and on the same lines, Goals included.
+		for (const look of looks.slice(1)) expect(look).toEqual(looks[0]);
+
+		const goals = tabs[2];
+		const arc = (await goals.locator('.arc').boundingBox())!;
+		const icon = (await goals.locator('.icon').boundingBox())!;
+		const name = (await goals.locator('.label').boundingBox())!;
+		// Round at the top, rising out of the bar; square at the bottom, which is the bar's.
+		expect(arc.y).toBeLessThan(bar.y);
+		expect(Math.abs(arc.y + arc.height - (nav.y + nav.height))).toBeLessThanOrEqual(1);
+		expect(Math.abs(arc.x + arc.width / 2 - bar.x - bar.width / 2)).toBeLessThanOrEqual(1);
+		const corners = await goals.locator('.arc').evaluate((el) => {
+			const style = getComputedStyle(el);
+			return [
+				style.borderTopLeftRadius,
+				style.borderBottomLeftRadius,
+				style.borderBottomRightRadius
+			];
+		});
+		expect(corners[0]).not.toBe('0px');
+		expect(corners.slice(1)).toEqual(['0px', '0px']);
+		// Its icon and its name are on it.
+		for (const part of [icon, name]) {
+			expect(part.x).toBeGreaterThanOrEqual(arc.x);
+			expect(part.x + part.width).toBeLessThanOrEqual(arc.x + arc.width);
+			expect(part.y).toBeGreaterThanOrEqual(arc.y);
+		}
+	});
+
+	test('on a phone, each row in the More drawer has its icon at the left of its name', async ({
+		page
+	}) => {
+		test.skip(isWide(page), 'the sidebar shows every section');
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await page.goto('/schedule');
+		await moreTab(page).click();
+		for (const name of ['Plan', 'Update']) {
+			const row = mainNav(page).getByRole('link', { name, exact: true });
+			const icon = (await row.locator('.tile').boundingBox())!;
+			const words = (await row.locator('.name').boundingBox())!;
+			expect(icon.x + icon.width, name).toBeLessThanOrEqual(words.x);
+			expect(icon.x, name).toBeLessThan(32);
+		}
 	});
 });
 
@@ -63,18 +195,18 @@ test.describe('the main navigation: where it sits', () => {
 			const after = (await mainNav(page).boundingBox())!;
 			expect(after.x).toBeLessThanOrEqual(1);
 			expect(after.y).toBeLessThanOrEqual(1);
-			// Settings, then Sign out, sit at the bottom of it, below the five sections.
+			// Settings, then Sign out, sit at the bottom of it, below the six sections.
 			const settings = (await mainNav(page).getByRole('link', { name: 'Settings' }).boundingBox())!;
-			const loans = (await mainNav(page).getByRole('link', { name: 'Loans' }).boundingBox())!;
+			const goals = (await mainNav(page).getByRole('link', { name: 'Goals' }).boundingBox())!;
 			const signOut = (await mainNav(page)
 				.getByRole('button', { name: 'Sign out', exact: true })
 				.boundingBox())!;
-			expect(settings.y).toBeGreaterThan(loans.y + loans.height);
+			expect(settings.y).toBeGreaterThan(goals.y + goals.height);
 			expect(signOut.y).toBeGreaterThanOrEqual(settings.y + settings.height - 1);
 			expect(signOut.y + signOut.height).toBeGreaterThan(viewport.height - 32);
 		} else {
 			expect(Math.round(box!.y + box!.height)).toBe(viewport.height);
-			for (const link of await mainNav(page).locator('ul a').all()) {
+			for (const link of await mainNav(page).locator('ul a:visible, summary:visible').all()) {
 				expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(48);
 			}
 		}
@@ -113,11 +245,14 @@ test.describe('the main navigation: where it sits', () => {
 });
 
 test.describe('the main navigation: the current section', () => {
-	const current = (page: Page) => mainNav(page).locator('[aria-current="page"]');
-	const sectionOf = (page: Page) =>
-		current(page)
-			.locator('xpath=self::a')
-			.evaluateAll((links) => links.map((a) => a.textContent?.trim()));
+	/** The current section as shown: on a phone, Plan and Update show as current inside More. */
+	async function sectionOf(page: Page) {
+		if (!isWide(page) && (await moreTab(page).evaluate((s) => s.classList.contains('here')))) {
+			await moreTab(page).click();
+		}
+		const current = mainNav(page).locator('a[aria-current="page"]:visible');
+		return (await current.allInnerTexts()).map((t) => t.trim().split('\n')[0]);
+	}
 
 	test('Home is current on / only', async ({ page }) => {
 		await page.goto('/');
@@ -135,8 +270,9 @@ test.describe('the main navigation: the current section', () => {
 		await expect(page).toHaveURL(/\/schedule\/[^/]+$/);
 		expect(await sectionOf(page)).toEqual(['Bills']);
 
+		// Settings is the sidebar's; on a phone it is reached from Home.
 		await page.goto('/settings/reminders');
-		expect(await sectionOf(page)).toEqual(['Settings']);
+		expect(await sectionOf(page)).toEqual(isWide(page) ? ['Settings'] : []);
 	});
 });
 
@@ -172,7 +308,16 @@ test.describe('the main navigation: with JavaScript off', () => {
 		await expect(page.locator('main h1')).toHaveText('Pay and bills');
 		await mainNav(page).getByRole('link', { name: 'Loans', exact: true }).click();
 		await expect(page).toHaveURL(/\/loans$/);
-		await expect(mainNav(page).locator('[aria-current="page"]')).toHaveText(/Loans/);
+		await expect(mainNav(page).locator('[aria-current="page"]:visible')).toHaveText(/Loans/);
+	});
+
+	test('on a phone, More opens its drawer without script too', async ({ page }) => {
+		test.skip(isWide(page), 'the sidebar shows every section');
+		await page.goto('/schedule');
+		await moreTab(page).click();
+		await mainNav(page).getByRole('link', { name: 'Plan', exact: true }).click();
+		await expect(page).toHaveURL(/\/plan$/);
+		await expect(mainNav(page).locator('.drawer')).toBeHidden();
 	});
 });
 

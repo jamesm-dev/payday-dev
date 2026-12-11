@@ -7,6 +7,7 @@ import {
 	todayNow,
 	yesterday
 } from './support/household.ts';
+import { openBalanceBox } from './support/boxes.ts';
 
 /*
  * Read-only checks of the home screen, on every project. The `journey` project has already set the
@@ -70,9 +71,10 @@ test.describe('TSK-997E16 TSK-213DCD the home screen shows the number from the e
 		await expect(
 			page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Bills' })
 		).toBeVisible();
-		await page.getByText('Update my balance').click();
-		await expect(page.getByLabel('Balance in your account')).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Save balance' })).toBeVisible();
+		await page.waitForLoadState('networkidle');
+		const balance = await openBalanceBox(page);
+		await expect(balance.getByLabel('Balance in your account')).toBeVisible();
+		await expect(balance.getByRole('button', { name: 'Save balance' })).toBeVisible();
 	});
 
 	test('reports the database healthy on /health', async ({ request }) => {

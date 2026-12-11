@@ -140,7 +140,9 @@ function sharesOn(
 ): SetAsideShare[] {
 	const out: SetAsideShare[] = [];
 	for (const item of items) {
-		if (item.kind !== 'bill') continue;
+		// Bills and loan payments alike (ADR-0009, amended 2026-12-07): a bill linked to a loan
+		// becomes a loan payment, and is still saved for ahead.
+		if (item.kind === 'income') continue;
 		if (item.rule.kind !== 'quarterly' && item.rule.kind !== 'yearly') continue;
 
 		const due = expand(

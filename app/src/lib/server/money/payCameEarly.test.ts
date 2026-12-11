@@ -85,13 +85,15 @@ async function start(db: Db) {
 }
 
 describe.each(RHYTHMS)('TSK-5e46a7 TSK-43afce paid $name', ({ rule, next, after }) => {
-	it('the first page offers the next pay, with its day and amount', async () => {
+	it('the first page offers the next pay, with its day and amount, and the payday that stays', async () => {
 		const { db } = await household(rule);
 		const view = await start(db);
 		expect(view.payday).toBe(false);
+		// Only this pay moves (the owner, 2026-12-07): the page names the payday after it, unchanged.
 		expect(view.earlyPay).toEqual({
 			date: dateText(next),
-			amount: expect.stringContaining('1,000.00')
+			amount: expect.stringContaining('1,000.00'),
+			after: dateText(after)
 		});
 	});
 

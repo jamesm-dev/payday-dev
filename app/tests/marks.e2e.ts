@@ -8,6 +8,7 @@ import { expand, type Item } from '../src/lib/domain/schedule.ts';
 import { listEntries } from '../src/lib/server/money/paycheckListView.ts';
 import { moneyText } from '../src/lib/format.ts';
 import { BALANCE, CURRENCY, householdItems, todayNow, yesterday } from './support/household.ts';
+import { openBalanceBox } from './support/boxes.ts';
 
 /*
  * The one test that changes the household's marks: it runs in its own project, at iPhone size,
@@ -28,7 +29,7 @@ const items = (labels: Record<string, Pick<Item, 'group' | 'optional'>> = {}) =>
 async function editLabels(page: Page, name: string, group: string, optional: boolean) {
 	await page.goto('/schedule');
 	await page.getByRole('link', { name, exact: true }).click();
-	await page.getByRole('button', { name: 'Edit this bill' }).click();
+	await page.getByRole('link', { name: 'Edit this bill' }).click();
 	await page.getByLabel('Group', { exact: true }).fill(group);
 	await page.getByRole('checkbox', { name: /^Optional: I can skip/ }).setChecked(optional);
 	await page.getByRole('button', { name: 'Save changes' }).click();
@@ -66,7 +67,7 @@ test.describe('TSK-C13066 grouping a bill, and marking one optional and one paid
 
 		// The edit form shows what was saved.
 		await page.getByRole('link', { name: 'Internet', exact: true }).click();
-		await page.getByRole('button', { name: 'Edit this bill' }).click();
+		await page.getByRole('link', { name: 'Edit this bill' }).click();
 		await expect(page.getByLabel('Group', { exact: true })).toHaveValue('Utilities');
 		await expect(page.getByRole('checkbox', { name: /^Optional: I can skip/ })).toBeChecked();
 
@@ -292,13 +293,15 @@ test.describe('TSK-342C1F paying a bill early from the home screen, at phone siz
 		await expect(row.first().locator('.check.due')).toHaveCount(1);
 		expect(toMinor(await number.innerText())).toBe(before);
 
-		// TSK-41fb6d TSK-e9de2d TSK-7eb20f Paid from: the account is ticked, and the box says the number
-		// stays. Somewhere else says it goes up, and it does, by the whole; Home says where it came from.
+		// TSK-41fb6d TSK-e9de2d TSK-7eb20f "Paid from somewhere else" starts unticked, and the box says
+		// the number stays. Ticked, it says it goes up, and it does, by the whole; Home says where from.
 		const effect = (scope: Locator) => scope.locator('[data-testid="pay-effect"]:visible');
 		await paidEarly.click();
-		await expect(box.getByRole('radio', { name: 'Your account' })).toBeChecked();
+		const elsewhere = (scope: Locator) =>
+			scope.getByRole('checkbox', { name: 'Paid from somewhere else' });
+		await expect(elsewhere(box)).not.toBeChecked();
 		await expect(effect(box)).toHaveText(/^Your number stays the same/);
-		await box.getByRole('radio', { name: /^Somewhere else/ }).check();
+		await elsewhere(box).check();
 		await expect(effect(box)).toHaveText(/^Your number goes up by what you paid/);
 		const whole = toMinor(
 			await box
@@ -351,7 +354,7 @@ test.describe('TSK-342C1F paying a bill early from the home screen, at phone siz
 			.first()
 			.click();
 		await expect(effect(plainBox)).toHaveText(/^Your number stays the same/);
-		await plainBox.getByRole('radio', { name: /^Somewhere else/ }).check();
+		await elsewhere(plainBox).check();
 		await expect(effect(plainBox)).toHaveText(/^Your number goes up by what you paid/);
 		await plainBox.getByRole('button', { name: 'Pay', exact: true }).click();
 		const plainNumber = noScript.getByTestId('safe-to-spend');
@@ -384,10 +387,7 @@ test.describe('saving the balance says so', () => {
 	}) => {
 		await page.goto('/');
 		await page.waitForLoadState('networkidle'); // the form is safe to use once the page has hydrated
-		const form = page.locator('#update-balance');
-		if (!(await form.evaluate((el: HTMLDetailsElement) => el.open))) {
-			await form.locator('summary').click();
-		}
+		const form = await openBalanceBox(page);
 		// The household's own balance, so nothing outlives the test.
 		await form.getByLabel('Balance in your account').fill(BALANCE);
 		await form.getByLabel('True on').fill(today());
@@ -403,7 +403,7 @@ test.describe('saving a bill says so', () => {
 	test('saving a bill unchanged shows "Changes saved." on the list', async ({ page }) => {
 		await page.goto('/schedule');
 		await page.getByRole('link', { name: 'Phone', exact: true }).click();
-		await page.getByRole('button', { name: 'Edit this bill' }).click();
+		await page.getByRole('link', { name: 'Edit this bill' }).click();
 		await page.getByRole('button', { name: 'Save changes' }).click();
 		await expect(page).toHaveURL(/\/schedule$/);
 		await expect(page.getByRole('status').filter({ hasText: 'Changes saved.' })).toBeVisible();

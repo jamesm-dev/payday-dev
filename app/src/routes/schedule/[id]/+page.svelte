@@ -1,22 +1,13 @@
 <script lang="ts">
 	import DateField from '#lib/ui/DateField.svelte';
-	import Modal from '#lib/ui/Modal.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import '#lib/styles/controls.css';
-	import { pushState, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
 	import PageHeader from '#lib/ui/PageHeader.svelte';
-	import ItemFields from '#lib/schedule/ItemFields.svelte';
-	import LabelFields from '#lib/schedule/LabelFields.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
-	const saveFailed = $derived(form && 'values' in form ? form : null);
-	const repeatProblem = $derived(
-		saveFailed ? (saveFailed.problems as Record<string, string>).repeat : undefined
-	);
 	const typedEnd = $derived(form && 'typedEnd' in form ? form.typedEnd : '');
 	const resumeProblem = $derived(form && form.action === 'resume' ? form.problems.endsOn : null);
 	const endProblems = $derived(form && form.action === 'end' ? form.problems : null);
@@ -27,34 +18,6 @@
 			: null
 	);
 	const WORDS = { income: 'pay', bill: 'bill', 'loan-payment': 'loan payment' };
-
-	/*
-	 * The edit form is in a modal over the page. It is open when the page was asked for it (`?edit`:
-	 * the pencil without a script, or a reload), when a save in it was refused, or when the pencil
-	 * opened it with a script, which adds a history entry so the back button closes it.
-	 */
-	const self = $derived(resolve('/schedule/[id]', { id: data.item.id }));
-	const editHref = $derived(`${self}?edit`);
-	let dismissed = $state(false);
-	const editing = $derived(
-		page.state.editing === true ||
-			(!dismissed && (page.url.searchParams.has('edit') || saveFailed !== null))
-	);
-
-	function openEditor(event: SubmitEvent) {
-		event.preventDefault();
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- editHref is resolve()d, then adds ?edit
-		pushState(editHref, { editing: true });
-	}
-
-	function closeEditor() {
-		if (page.state.editing) {
-			history.back();
-		} else {
-			dismissed = true;
-			replaceState(self, {});
-		}
-	}
 </script>
 
 <svelte:head>
@@ -68,22 +31,17 @@
 		description={`${data.item.amount}. ${data.item.rule}.${data.item.ended ? ` Ended ${data.item.endsOn}.` : ''}`}
 	>
 		{#snippet tool()}
-			<!-- A button, as it opens a box; without a script, the page again with the box open. -->
-			<form method="GET" action={self} onsubmit={openEditor}>
-				<input type="hidden" name="edit" value="" />
-				<button
-					class="icon-btn"
-					type="submit"
-					aria-label={`Edit this ${WORDS[data.item.kind]}`}
-					aria-haspopup="dialog"
-					aria-controls="edit-item"
-				>
-					<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-						<path d="M4 20h4L19 9l-4-4L4 16z" />
-						<path d="M13.5 6.5l4 4" />
-					</svg>
-				</button>
-			</form>
+			<!-- Editing is a page of its own, as adding one is. -->
+			<a
+				class="icon-btn"
+				href={resolve('/schedule/[id]/edit', { id: data.item.id })}
+				aria-label={`Edit this ${WORDS[data.item.kind]}`}
+			>
+				<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+					<path d="M4 20h4L19 9l-4-4L4 16z" />
+					<path d="M13.5 6.5l4 4" />
+				</svg>
+			</a>
 		{/snippet}
 	</PageHeader>
 
@@ -182,7 +140,8 @@
 			{:else}
 				<p class="muted">
 					If you are paying off a card, a loan or a plan, connect this payment to it. Payday then
-					tracks what is left and when you will be free of it. Your number does not change.
+					tracks what is left and when you will be free of it, and lists this under Loan payments.
+					Your number does not change.
 				</p>
 				<form method="GET" action={resolve('/loans/new')}>
 					<input type="hidden" name="item" value={data.item.id} />
@@ -233,36 +192,6 @@
 			</div>
 		</form>
 	{/if}
-
-	<Modal
-		id="edit-item"
-		title={`Edit this ${WORDS[data.item.kind]}`}
-		open={editing}
-		closeHref={self}
-		onclose={closeEditor}
-	>
-		{#if data.mainRule && repeatProblem}
-			<Notice tone="danger" role="alert"><p>{repeatProblem}</p></Notice>
-		{/if}
-		<form method="POST" action="?/save" class="item-form">
-			<ItemFields
-				kind={data.item.kind}
-				values={saveFailed?.values ?? data.values}
-				problems={saveFailed?.problems ?? {}}
-				mainRule={data.mainRule ?? undefined}
-			/>
-			{#if data.item.kind !== 'income'}
-				<LabelFields
-					values={saveFailed?.labels ?? data.labels}
-					groups={data.groups}
-					problems={saveFailed?.problems ?? {}}
-				/>
-			{/if}
-			<div class="actions">
-				<button class="btn" type="submit">Save changes</button>
-			</div>
-		</form>
-	</Modal>
 </main>
 
 <style>

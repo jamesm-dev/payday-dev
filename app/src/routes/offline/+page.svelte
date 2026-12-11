@@ -9,7 +9,7 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import HomeNumber from '#lib/home/HomeNumber.svelte';
-	import QuickAdd from '#lib/home/QuickAdd.svelte';
+	import AddExpenseBox from '#lib/home/AddExpenseBox.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { checkExpense } from '#lib/checks.ts';
 	import { fromText, ownerTodayIn, paydayPassed, withQueued } from '#lib/offline/adjust.ts';
@@ -25,9 +25,13 @@
 
 	let copy = $state<Copy | null>(null);
 	let queue = $state<Queued[]>([]);
-	let values = $state<{ amount: string; note: string; date: string } | undefined>();
+	let values = $state<{ amount: string; note: string; date: string; tags: string } | undefined>();
+	/** The tags the form starts at: the copy's last used, then those just kept (ADR-0031). */
+	let lastTags = $state<string | undefined>();
 	let problems = $state<Record<string, string>>({});
 	let kept = $state(false);
+	/** The "Add an expense" box is open. */
+	let adding = $state(false);
 	/** Something is typed and not kept yet: coming back online must not reload over it. */
 	let typed = false;
 
@@ -106,7 +110,8 @@
 		const fields = {
 			amount: String(entered.get('amount') ?? ''),
 			note: String(entered.get('note') ?? ''),
-			date: String(entered.get('date') ?? '')
+			date: String(entered.get('date') ?? ''),
+			tags: String(entered.get('tags') ?? '')
 		};
 		kept = false;
 		const checked = checkExpense(fields, today);
@@ -122,6 +127,7 @@
 			amountText: fields.amount,
 			note: checked.value.note ?? '',
 			date: checked.value.spentOn,
+			tags: fields.tags,
 			loggedAt: new Date().toISOString(),
 			state: 'waiting'
 		});
@@ -133,9 +139,12 @@
 		values = undefined;
 		problems = {};
 		typed = false;
+		// The tag field keeps its tags through a reset: where the next expense's tags start.
 		element.reset();
+		lastTags = fields.tags;
 		refresh();
 		kept = true;
+		adding = false;
 	}
 
 	function removeKept(id: string) {
@@ -179,7 +188,26 @@
 		>
 			<HomeNumber view={shown.view} pending={shown.pending} onremove={removeKept}>
 				{#snippet quickAdd()}
-					<QuickAdd {today} {values} {problems} onsubmit={add} />
+					<div class="actions add-expense">
+						<button
+							class="btn"
+							type="button"
+							aria-haspopup="dialog"
+							aria-controls="add-expense-box"
+							onclick={() => (adding = true)}>Add an expense</button
+						>
+					</div>
+					<AddExpenseBox
+						open={adding}
+						closeHref={resolve('/')}
+						onclose={() => (adding = false)}
+						{today}
+						{values}
+						{problems}
+						onsubmit={add}
+						tags={shown.view.tagNames}
+						startTags={lastTags ?? shown.view.startTags}
+					/>
 					{#if kept}
 						<Notice tone="done" role="status" testid="kept-on-phone">
 							<p>Kept on this phone. It goes to Payday when you are back online.</p>
@@ -197,6 +225,10 @@
 </main>
 
 <style>
+	.add-expense {
+		margin: var(--space-5) 0;
+	}
+
 	h1 {
 		margin: 0 0 var(--space-4);
 		font-size: var(--text-lg);

@@ -22,8 +22,8 @@ status: active
 > verified on its branch (ADR-0029). Phase 13, added 2026-12-06, makes sign-in one door that starts
 > with the email (ADR-0030); it is built on `email-first-signin`. Phases 14 to 17, shaped the same
 > day, add part payments, tags and savings goals, an Analytics page, and tips and a chat from each
-> person's own AI key (ADR-0031 to ADR-0035). 26 ideas across 6 themes, 20 committed into 44 epics
-> (5 cut), 35 decisions.
+> person's own AI key (ADR-0031 to ADR-0036). 26 ideas across 6 themes, 20 committed into 44 epics
+> (5 cut), 36 decisions.
 
 ## Themes
 
@@ -131,7 +131,7 @@ In the order the roadmap would reach for them:
 - [[ADR-0006 Passkeys For A Single Owner]] — superseded by ADR-0010
 - [[ADR-0007 Money As Integer Minor Units]] — accepted
 - [[ADR-0008 Migrations Run At Server Start]] — superseded by ADR-0015
-- [[ADR-0009 Conservative Safe To Spend Rules]] — accepted; decided by `/setup`
+- [[ADR-0009 Conservative Safe To Spend Rules]] — accepted; decided by `/setup`; amended 2026-12-07 by ADR-0036
 - [[ADR-0010 Password Sign-In With Optional Passkeys]] — accepted; the owner's choice, 2026-11-01
 - [[ADR-0011 Exports Written Without New Dependencies]] — accepted; decided by `/epic`, 2026-11-01
 - [[ADR-0012 Logged Expenses Count Until The Next Balance]] — accepted; the owner's choice, 2026-11-02
@@ -153,11 +153,12 @@ In the order the roadmap would reach for them:
 - [[ADR-0028 Google Sign-In Built Switched Off]] — accepted; the owner's request, 2026-11-16; amends ADR-0026
 - [[ADR-0029 Offline Copy In Local Storage]] — accepted; ends the Phase 11 spike, builds ADR-0024
 - [[ADR-0030 Email First Sign-In Says Whether An Account Exists]] — accepted; the owner's choice, 2026-12-06; amends ADR-0026
-- [[ADR-0031 One Tag Per Bill And Expense]] — accepted; the owner's request, 2026-12-06; reverses the categories non-goal
+- [[ADR-0031 One Tag Per Bill And Expense]] — accepted; the owner's request, 2026-12-06; reverses the categories non-goal; amended 2026-12-07: several tags, General by default
 - [[ADR-0032 Goal Deposits Count Until The Next Balance]] — accepted; the owner's choice, 2026-12-06
 - [[ADR-0033 AI Chat On Gemini Free Allowance]] — superseded by ADR-0035 the same day
 - [[ADR-0034 Part Payments And Unpaid Amounts Carry Forward]] — accepted; the owner's request, 2026-12-06; amends ADR-0020
 - [[ADR-0035 AI Uses Each Person's Own Key]] — accepted; the owner's choice, 2026-12-06
+- [[ADR-0036 Linking A Bill Makes It A Loan Payment]] — accepted; the owner's choice, 2026-12-07; amends ADR-0009
 
 ## Sessions
 

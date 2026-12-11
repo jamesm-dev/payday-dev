@@ -1,21 +1,37 @@
 <script lang="ts" module>
-	export type LabelValues = { group: string; optional: boolean };
+	/** `tags` is the tag names with commas between them, as the tag field sends them. */
+	export type LabelValues = { group: string; optional: boolean; tags?: string };
 </script>
 
 <script lang="ts">
+	import TagsField from '#lib/ui/TagsField.svelte';
+
 	let {
 		values,
 		groups = [],
+		tags = null,
 		problems = {}
 	}: {
 		values: LabelValues;
 		/** Groups already in use, offered as suggestions so one group keeps one spelling. */
 		groups?: string[];
+		/** The person's tag names, offered as they type (ADR-0031); null shows no tag field. */
+		tags?: string[] | null;
 		problems?: Record<string, string>;
 	} = $props();
 </script>
 
-<!-- How this bill shows on the paycheck list. Neither changes the number. -->
+{#if tags}
+	<TagsField
+		suggestions={tags}
+		value={values.tags ?? ''}
+		id="item-tags"
+		hint="What this is for, like Home or Health. Type a comma between tags. A new one is added to your tags."
+		problem={problems.tags}
+	/>
+{/if}
+
+<!-- How this bill shows on the paycheck list. None of these changes the number. -->
 <div class="field">
 	<label for="item-group">Group</label>
 	<input

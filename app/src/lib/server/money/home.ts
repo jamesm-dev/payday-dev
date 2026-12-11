@@ -25,6 +25,7 @@ import {
 	standingPaidMarks,
 	type Plan
 } from './store.ts';
+import { GENERAL, lastUsedTags, listTags } from './tags.ts';
 
 /** The data layer plus the engine: what the performance test times. */
 export type Computed =
@@ -58,6 +59,7 @@ export async function computeSafe(db: Db, ownerId: number, now: Date): Promise<C
 			today: plan.today,
 			outstanding,
 			expenses: plan.expensesTotal,
+			goalDeposits: plan.goalDeposits,
 			paidMarks,
 			paidParts,
 			carryAnswers,
@@ -250,7 +252,16 @@ export type HomeView =
 			expensesTotal: string;
 			/** Bills paid early that came off the number because the balance does not hold them yet; null when none. */
 			paidEarlyOff: string | null;
+			/** Put into goals since the balance, which came off the number (ADR-0032); null when none. */
+			goalsOff?: string | null;
 			checkIn: CheckInPrompt;
+			/**
+			 * The person's tag names, offered by the expense form, and the tags it starts at: those of
+			 * the expense logged last, or General (names with commas between). Missing in a copy kept
+			 * before tags (ADR-0031), which shows no tag field.
+			 */
+			tagNames?: string[];
+			startTags?: string;
 	  };
 
 export function presentHome(
@@ -405,7 +416,8 @@ export function presentHome(
 			amount: money(e.amount)
 		})),
 		expensesTotal: money(plan.expensesTotal),
-		paidEarlyOff: result.paidEarlyOff > 0 ? money(result.paidEarlyOff) : null
+		paidEarlyOff: result.paidEarlyOff > 0 ? money(result.paidEarlyOff) : null,
+		goalsOff: plan.goalDeposits > 0 ? money(plan.goalDeposits) : null
 	};
 }
 
@@ -450,6 +462,10 @@ export async function buildHomeScreen(
 	const computed = await computeSafe(db, ownerId, now);
 	const home = presentHome(computed, await checkInPrompt(db, ownerId, computed.plan));
 	if (computed.state !== 'ready') return { home, facts: null };
+	if (home.state === 'ready') {
+		home.tagNames = (await listTags(db, ownerId)).map((t) => t.name);
+		home.startTags = (await lastUsedTags(db, ownerId)).join(', ') || GENERAL;
+	}
 	const { plan, result } = computed;
 	return {
 		home,

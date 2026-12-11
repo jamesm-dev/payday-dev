@@ -23,6 +23,8 @@ export type ExpenseFields = {
 	note: string;
 	date: string;
 	clientId: string;
+	/** Its tags, names with commas between (ADR-0031). Left out for one queued before tags. */
+	tags?: string;
 	/** Set when the send comes from the queue, not from the form just now. */
 	queued?: 'yes';
 };
@@ -37,7 +39,10 @@ export async function sendExpense(fields: ExpenseFields): Promise<Sent> {
 				'x-sveltekit-action': 'true',
 				'content-type': 'application/x-www-form-urlencoded'
 			},
-			body: new URLSearchParams(fields),
+			// Only fields that are set: URLSearchParams would send a missing one as "undefined".
+			body: new URLSearchParams(
+				Object.entries(fields).filter((entry): entry is [string, string] => entry[1] !== undefined)
+			),
 			cache: 'no-store',
 			credentials: 'same-origin'
 		});
@@ -89,6 +94,7 @@ async function sendWaiting(owner: string, onChange: () => void): Promise<number>
 			note: q.note,
 			date: q.date,
 			clientId: q.id,
+			...(q.tags === undefined ? {} : { tags: q.tags }),
 			queued: 'yes'
 		});
 		if (sent.kind === 'saved') {

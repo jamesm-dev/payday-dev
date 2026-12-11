@@ -193,10 +193,11 @@
 		outline-offset: 2px;
 	}
 
-	/* A phone's tab bar is fixed over the bottom: leave room so the last line scrolls above it.
-	   The body already pads the home-indicator inset, which the bar covers as well. */
+	/* A phone's tab bar is fixed over the bottom: leave room so the last line scrolls above it, and
+	   above the Goals circle that rises out of it. The body already pads the home-indicator inset,
+	   which the bar covers as well. */
 	.with-nav {
-		padding-bottom: var(--nav-height);
+		padding-bottom: calc(var(--nav-height) + var(--nav-rise));
 	}
 
 	@media (min-width: 48rem) {

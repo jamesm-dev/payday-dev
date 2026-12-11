@@ -212,7 +212,14 @@ describe('TSK-D5AAAA a loan counts each payment once: converting a bill leaves t
 			);
 			const after = await computeSafe(db, 1, now);
 
-			expect(after).toEqual(before);
+			// Linking makes each bill a loan payment (ADR-0036); with that one word read the same in
+			// both, every amount, date and line of the number is as it was.
+			const sameWord = (c: unknown) =>
+				JSON.parse(JSON.stringify(c).replaceAll('"kind":"loan-payment"', '"kind":"bill"'));
+			expect(sameWord(after)).toEqual(sameWord(before));
+			if (after.state === 'ready' && before.state === 'ready') {
+				expect(after.result.amount).toBe(before.result.amount);
+			}
 			if (after.state === 'ready') {
 				// And the card payment is in the reserved list exactly once, loan or no loan.
 				const card = after.result.reserved.filter((o) => o.name === 'Credit card minimum');
@@ -223,10 +230,43 @@ describe('TSK-D5AAAA a loan counts each payment once: converting a bill leaves t
 				);
 				if (balanceAsOf !== TODAY) expect(card).toHaveLength(1);
 			}
-			// The items themselves were not touched.
-			expect(await listItems(db, 1)).toEqual(items);
+			// The two linked bills are loan payments now; nothing else about them, or any other, moved.
+			const linked = [idOf('Credit card minimum'), idOf('Laptop instalment')].map(String);
+			expect(await listItems(db, 1)).toEqual(
+				items.map((i) => (linked.includes(i.id) ? { ...i, kind: 'loan-payment' } : i))
+			);
 		});
 	}
+
+	it('a quarterly or yearly bill linked to a loan is still saved for ahead: the number holds', async () => {
+		// ADR-0009 as amended 2026-12-07: set-asides hold for loan payments as for bills, so the bill
+		// that becomes a loan payment on linking (ADR-0036) keeps its share from each payday.
+		const db = await household();
+		await setBalance(db, 1, fixtureBalance.amount, TODAY);
+		const before = await computeSafe(db, 1, NOW);
+		const items = await listItems(db, 1);
+		const idOf = (name: string) => Number(items.find((i) => i.name === name)!.id);
+		for (const name of ['Water', 'Car insurance']) {
+			await createLoan(
+				db,
+				1,
+				{ ...blank, type: 'informal', name, balance: minor(100000), scheduleItemId: idOf(name) },
+				TODAY
+			);
+		}
+		const after = await computeSafe(db, 1, NOW);
+		expect(before.state === 'ready' && after.state === 'ready').toBe(true);
+		if (before.state !== 'ready' || after.state !== 'ready') return;
+		expect(before.result.setAsides.map((a) => a.name)).toEqual(
+			expect.arrayContaining(['Car insurance'])
+		);
+		expect(after.result.amount).toBe(before.result.amount);
+		expect(after.result.setAsides).toEqual(before.result.setAsides);
+		const kinds = (await listItems(db, 1)).filter((i) =>
+			['Water', 'Car insurance'].includes(i.name)
+		);
+		expect(kinds.map((i) => i.kind)).toEqual(['loan-payment', 'loan-payment']);
+	});
 
 	it('the same payment cannot belong to two loans, so it cannot come off two balances', async () => {
 		const db = await household();

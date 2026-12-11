@@ -34,8 +34,9 @@
 		<ItemFields kind={data.kind} {values} problems={form?.problems ?? {}} />
 		{#if data.kind !== 'income'}
 			<LabelFields
-				values={form?.labels ?? { group: '', optional: false }}
+				values={form?.labels ?? { group: '', optional: false, tags: data.startTags }}
 				groups={data.groups}
+				tags={data.tags}
 				problems={form?.problems ?? {}}
 			/>
 		{/if}

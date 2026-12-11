@@ -106,8 +106,8 @@ describe('TSK-89ee29 version 4 backups carry parts and carrying answers', () => 
 	it('is version 4, and holds every part and the two new columns', async () => {
 		const db = await household();
 		const doc = await exportBackup(db, 1, T0);
-		expect(BACKUP_VERSION).toBe(4);
-		expect(doc.version).toBe(4);
+		expect(BACKUP_VERSION).toBe(5);
+		expect(doc.version).toBe(5);
 		expect(doc.paidParts.map((p) => [p.itemId, p.originalDate, p.amountMinor])).toEqual([
 			[2, '2026-11-01', 50000],
 			[2, '2026-11-01', 20000]
@@ -173,7 +173,7 @@ describe('TSK-89ee29 a version 3 file restores with no parts and nothing carryin
 		});
 		expect(await refusal(db, v3)).toBeNull();
 		const got = await exportBackup(db, 1, T0);
-		expect(got.version).toBe(4);
+		expect(got.version).toBe(5);
 		expect(got.paidParts).toEqual([]);
 		expect(got.paymentConfirmations).toHaveLength(3);
 		expect(got.paymentConfirmations.every((c) => c.paidMinor === null && !c.carries)).toBe(true);

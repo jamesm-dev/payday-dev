@@ -73,10 +73,12 @@
 		{#if view.earlyPay}
 			<section class="early-pay" data-testid="got-pay-early" aria-labelledby="early-pay-title">
 				<h2 id="early-pay-title">Got your pay early?</h2>
-				<p class="muted">
+				<p class="muted" data-testid="early-pay-words">
 					Your next pay, {view.earlyPay.amount}, is due on {view.earlyPay.date}. If it is in your
-					account already, move it to today: today becomes payday, and your payday update expects
-					it. You can undo it on your pay's page.
+					account already, move just this pay to today, so you can do your payday update now.
+					{#if view.earlyPay.after}Your paydays after it stay as they are: the next one is still
+						{view.earlyPay.after}.{:else}Your paydays after it stay as they are.{/if}
+					You can undo it on your pay's page.
 				</p>
 				{#if failed && 'payEarlyProblem' in failed}
 					<p class="problem" role="alert">{failed.payEarlyProblem}</p>
@@ -210,6 +212,12 @@
 					<dd data-testid="actual">{view.actual}</dd>
 				</div>
 			</dl>
+			{#if view.saved}
+				<p class="muted" data-testid="saved-to-goals">
+					{view.saved} of what left your account went into your goals. It is moved to savings, not spent,
+					so it is not in what you spent.
+				</p>
+			{/if}
 			<p class="muted">
 				{view.spending.negative ? 'The difference' : 'Spending'} is the money you should have minus the
 				money you have. This counts every payment as paid. The next step checks that.
@@ -400,6 +408,11 @@
 		{:else if view.step === 'finish'}
 			<PageHeader title="Ready to save" />
 			<p class="spending" data-testid="spending-final">{view.spending.headline}</p>
+			{#if view.saved}
+				<p class="muted" data-testid="saved-to-goals-final">
+					And {view.saved} moved to savings for your goals.
+				</p>
+			{/if}
 			{#if view.cardPurchases}
 				<p class="muted" data-testid="card-purchases">
 					That includes {view.cardPurchases} bought on your credit card.

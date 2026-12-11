@@ -281,11 +281,11 @@ describe('TSK-A9146A an expense form is checked in plain words', () => {
 	it('accepts an amount, a day and a trimmed note', () => {
 		expect(checkExpense(ok, today)).toEqual({
 			ok: true,
-			value: { amount: 1250, note: 'lunch', spentOn: d('2026-11-02') }
+			value: { amount: 1250, note: 'lunch', spentOn: d('2026-11-02'), tags: [] }
 		});
 		expect(checkExpense({ amount: '1,200', date: '2026-10-01' }, today)).toEqual({
 			ok: true,
-			value: { amount: 120000, note: null, spentOn: d('2026-10-01') }
+			value: { amount: 120000, note: null, spentOn: d('2026-10-01'), tags: [] }
 		});
 	});
 

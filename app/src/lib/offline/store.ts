@@ -37,6 +37,11 @@ export type Queued = {
 	amountText: string;
 	note: string;
 	date: CalDate;
+	/**
+	 * Its tags, names with commas between, as the tag field sent them (ADR-0031). Missing in one kept
+	 * by a build before tags: it is sent without, and the site saves it as General.
+	 */
+	tags?: string;
 	/** When it was logged on the phone, ISO. */
 	loggedAt: string;
 	state: 'waiting' | 'sent' | 'refused';

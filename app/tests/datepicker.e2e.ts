@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './support/test.ts';
+import { openBalanceBox } from './support/boxes.ts';
 
 /*
  * The date field: a calendar for a mouse, the phone's own picker on a phone. Read-only: a date is
@@ -108,11 +109,14 @@ test.describe('the date field', () => {
 		await exercise(page, page.getByLabel('Date of the next payment'));
 	});
 
-	test('the update-balance panel on Home: the calendar opens and picks a day', async ({ page }) => {
+	test('the "Update my balance" box on Home: the calendar opens and picks a day', async ({
+		page
+	}) => {
 		test.skip(isPhone(page), 'a phone keeps its own date picker');
 		await page.goto('/');
-		await page.locator('#update-balance > summary').click();
-		await exercise(page, page.getByLabel('True on'));
+		await page.waitForLoadState('networkidle');
+		const balance = await openBalanceBox(page);
+		await exercise(page, balance.getByLabel('True on'));
 	});
 
 	test('a phone keeps the native date input, with no calendar button', async ({ page }) => {

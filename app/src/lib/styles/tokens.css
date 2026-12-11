@@ -85,10 +85,11 @@
 	/* How far the background glow drifts toward the mouse (src/routes/+layout.svelte,
 	   src/lib/glow/glow.js). */
 	--glow-drift: 6rem;
-	/* Main navigation: the height of a phone tab bar's tap targets, and the width of the sidebar
-	   a laptop gets. */
+	/* Main navigation: the height of a phone tab bar's tap targets, the width of the sidebar a
+	   laptop gets, and how far the Goals tab's orange shape rises above a phone's tab bar. */
 	--nav-height: 3.5rem;
 	--nav-width: 15rem;
+	--nav-rise: 1rem;
 
 	/* One palette, always dark. */
 	--color-bg: #141415;

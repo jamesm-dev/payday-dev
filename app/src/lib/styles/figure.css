@@ -1,0 +1,58 @@
+/*
+ * A big money figure that always fits on one line, as Wise's does: the display size while it fits,
+ * smaller the more characters it has. Used by the home number and the loans total.
+ *
+ * Its parent is the container it measures (`container-type: inline-size`). The element carries its
+ * length as `data-chars` (capped at 20), set by the component, since the strict CSP forbids inline
+ * styles. A bold figure is under 0.62em wide a character, so `chars × 0.62em` never overflows.
+ * `--fit-room`, set on the parent, is space kept on the line for something beside it, like a button.
+ */
+.fit-figure {
+	--chars: 7;
+	min-width: 0;
+	font-size: min(
+		var(--text-display),
+		calc((100cqi - var(--fit-room, 0px)) / (var(--chars) * 0.62))
+	);
+	white-space: nowrap;
+}
+
+.fit-figure[data-chars='8'] {
+	--chars: 8;
+}
+.fit-figure[data-chars='9'] {
+	--chars: 9;
+}
+.fit-figure[data-chars='10'] {
+	--chars: 10;
+}
+.fit-figure[data-chars='11'] {
+	--chars: 11;
+}
+.fit-figure[data-chars='12'] {
+	--chars: 12;
+}
+.fit-figure[data-chars='13'] {
+	--chars: 13;
+}
+.fit-figure[data-chars='14'] {
+	--chars: 14;
+}
+.fit-figure[data-chars='15'] {
+	--chars: 15;
+}
+.fit-figure[data-chars='16'] {
+	--chars: 16;
+}
+.fit-figure[data-chars='17'] {
+	--chars: 17;
+}
+.fit-figure[data-chars='18'] {
+	--chars: 18;
+}
+.fit-figure[data-chars='19'] {
+	--chars: 19;
+}
+.fit-figure[data-chars='20'] {
+	--chars: 20;
+}

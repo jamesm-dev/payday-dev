@@ -29,6 +29,9 @@
 					<span class="main">
 						<strong>{row.date}</strong>
 						<span class="spent">{row.spending.headline}</span>
+						{#if row.saved}<span class="sub" data-testid="history-saved"
+								>{row.saved} moved to savings for goals.</span
+							>{/if}
 						{#if row.logged}<span class="sub" data-testid="history-logged">{row.logged}.</span>{/if}
 						<span class="sub">Pay {row.pay}. Expected {row.expected}. It took {row.duration}.</span>
 						{#each row.carried as note, i (i)}

@@ -72,7 +72,7 @@ async function rawRows(db: Db): Promise<Record<string, string>> {
 		out[table] = rowsOf<{ rows: string }>(
 			await db.execute(
 				sql.raw(
-					`select coalesce(jsonb_agg(to_jsonb(t) - 'paid_minor' - 'carries' - 'from_elsewhere' order by t.id), '[]')::text as rows from payday.${table} t`
+					`select coalesce(jsonb_agg(to_jsonb(t) - 'paid_minor' - 'carries' - 'from_elsewhere' - 'tag_id' - 'saved_minor' order by t.id), '[]')::text as rows from payday.${table} t`
 				)
 			)
 		)[0]!.rows;
@@ -86,7 +86,7 @@ async function copyOld(from: Db, to: Db) {
 		const rows = rowsOf<{ j: unknown }>(
 			await from.execute(
 				sql.raw(
-					`select to_jsonb(t) - 'paid_minor' - 'carries' - 'from_elsewhere' as j from payday.${table} t order by t.id`
+					`select to_jsonb(t) - 'paid_minor' - 'carries' - 'from_elsewhere' - 'tag_id' - 'saved_minor' as j from payday.${table} t order by t.id`
 				)
 			)
 		);
@@ -96,6 +96,21 @@ async function copyOld(from: Db, to: Db) {
 			);
 		}
 	}
+}
+
+/**
+ * The backup without its stamps. The starter tags a restore gives an older file are stamped with
+ * the file's time, and those migration 0012 gives an existing person with the migration's: the same
+ * tags, made at different moments.
+ */
+async function exportedWithoutStamps(db: Db) {
+	const doc = await exportBackup(db, 1, NOW);
+	return {
+		...doc,
+		exportedAt: '',
+		backupId: '',
+		tags: doc.tags.map((t) => ({ ...t, createdAt: '' }))
+	};
 }
 
 async function figures(db: Db) {
@@ -109,7 +124,7 @@ async function figures(db: Db) {
 		outstanding: await listOutstanding(db, 1, items),
 		carryAnswers: await listCarryAnswers(db, 1, items),
 		parts: await listPaidParts(db, 1, items, 'UTC'),
-		exported: { ...(await exportBackup(db, 1, NOW)), exportedAt: '', backupId: '' }
+		exported: await exportedWithoutStamps(db)
 	};
 }
 

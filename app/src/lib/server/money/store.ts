@@ -37,6 +37,8 @@ import {
 } from '#lib/server/db/schema.ts';
 import { occurrenceKey } from './checkinForm.ts';
 import { countingExpenses, type ExpenseRow } from './expenses.ts';
+import { countingDeposits } from './goalDeposits.ts';
+import { TagRefused, setItemTags, tagIdsFor } from './tags.ts';
 import { isKind, isRepeat, type OverrideInput } from './validate.ts';
 
 type ItemRow = typeof scheduleItem.$inferSelect;
@@ -275,6 +277,12 @@ export async function addItem(
 			.insert(scheduleItem)
 			.values({ accountId: acct.id, ...itemToRow(item), isMainPay: options.main === true })
 			.returning();
+		// A bill or loan payment starts with General, wherever it is added (ADR-0031): the form that
+		// added it then sets the tags it was given. Pay carries none.
+		if (item.kind !== 'income') {
+			const general = await tagIdsFor(tx, ownerId, []);
+			if (general.ok) await setItemTags(tx, row.id, general.ids);
+		}
 		return rowToItem(row);
 	});
 }
@@ -390,15 +398,28 @@ export async function setItemEnd(
 	});
 }
 
-export type ItemLabels = { group: string | null; optional: boolean };
+export type ItemLabels = {
+	group: string | null;
+	optional: boolean;
+	/**
+	 * A bill's or loan payment's tags by name (ADR-0031): a new name becomes a tag, none gives
+	 * General. Left out, the tags stay as they are; callers leave it out for pay.
+	 */
+	tags?: readonly string[];
+};
 
-/** Sets an item's group and optional mark, which nothing but the plan and the export reads. */
+/**
+ * Sets an item's group, optional mark and tags, which nothing but the plan, the export and the
+ * breakdown read. Inside the caller's transaction: setting tags takes the owner lock, as removing a
+ * tag does. Throws `TagRefused` when new tags would pass the most a person keeps.
+ */
 export async function setItemLabels(
 	db: Db,
 	ownerId: number,
 	id: number,
 	labels: ItemLabels
 ): Promise<boolean> {
+	if (labels.tags !== undefined) await lockOwner(db, ownerId);
 	const acct = await ensureAccount(db, ownerId);
 	const changed = await db
 		.update(scheduleItem)
@@ -409,7 +430,13 @@ export async function setItemLabels(
 		})
 		.where(and(eq(scheduleItem.id, id), eq(scheduleItem.accountId, acct.id)))
 		.returning({ id: scheduleItem.id });
-	return changed.length > 0;
+	if (changed.length === 0) return false;
+	if (labels.tags !== undefined) {
+		const found = await tagIdsFor(db, ownerId, labels.tags);
+		if (!found.ok) throw new TagRefused(found.problem);
+		await setItemTags(db, id, found.ids);
+	}
+	return true;
 }
 
 /** Every group name in use, once each, for the form's suggestions. */
@@ -1032,6 +1059,8 @@ export type Plan = {
 	expenses: ExpenseRow[];
 	/** The sum of `expenses`, in minor units. */
 	expensesTotal: Minor;
+	/** Goal deposits that still count (ADR-0032): money moved to savings since the balance. */
+	goalDeposits: Minor;
 };
 
 /** The data layer for the home screen: one read of everything `safeToSpend` takes. */
@@ -1039,6 +1068,7 @@ export async function loadPlan(db: Db, ownerId: number, now: Date): Promise<Plan
 	const settings = await getOwner(db, ownerId);
 	const items = await listItems(db, ownerId);
 	const counting = await countingExpenses(db, ownerId);
+	const deposits = await countingDeposits(db, ownerId);
 	return {
 		settings,
 		today: ownerToday(settings, now),
@@ -1046,6 +1076,7 @@ export async function loadPlan(db: Db, ownerId: number, now: Date): Promise<Plan
 		items,
 		overrides: await listOverrides(db, ownerId, items),
 		expenses: counting.expenses,
-		expensesTotal: counting.total
+		expensesTotal: counting.total,
+		goalDeposits: deposits.total
 	};
 }

@@ -196,6 +196,13 @@ export type SafeToSpendInput = {
 	 */
 	expenses?: Minor;
 	/**
+	 * The total of goal deposits that still count (ADR-0032), default 0. A deposit is money moved out
+	 * to savings, so it counts exactly as a logged expense does, under the same rule, until a newer
+	 * balance; with no goals nothing changes. Withdrawals are never here: the money is back in the
+	 * account, and the next balance shows it.
+	 */
+	goalDeposits?: Minor;
+	/**
 	 * The paid marks standing now (a mark taken off, or a later check-in answer, is simply not here).
 	 * One made before its occurrence's due date is an early payment (ADR-0020): never reserved, never
 	 * set aside for, and off the number at once unless the balance already holds it (`markCounts`).
@@ -224,7 +231,8 @@ export type SafeToSpendInput = {
  */
 export function safeToSpend(input: SafeToSpendInput): SafeToSpend {
 	const { items, overrides, balance, balanceAsOf, today, outstanding = [] } = input;
-	const spent = input.expenses ?? minor(0);
+	// Goal deposits are money gone from the account, as logged expenses are (ADR-0032).
+	const spent = add(input.expenses ?? minor(0), input.goalDeposits ?? minor(0));
 	const missed = new Set(outstanding.map((o) => earlyKey(o.itemId, o.originalDate)));
 	const answers = input.carryAnswers ?? [];
 	// A payday-update answer outranks a mark, as "did not go out" does.
@@ -371,7 +379,9 @@ export function safeToSpend(input: SafeToSpendInput): SafeToSpend {
 
 	const setAsides: SetAside[] = [];
 	for (const item of items) {
-		if (item.kind !== 'bill') continue;
+		// Bills and loan payments alike (ADR-0009, amended 2026-12-07): a bill linked to a loan
+		// becomes a loan payment, and is still saved for ahead.
+		if (item.kind === 'income') continue;
 		if (item.rule.kind !== 'quarterly' && item.rule.kind !== 'yearly') continue;
 
 		const due = expand([item], overrides, addDays(today, 1), addDays(today, CYCLE_SEARCH_DAYS))[0];

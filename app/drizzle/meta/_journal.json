@@ -85,6 +85,20 @@
       "when": 1796591335651,
       "tag": "0011_paid_from_elsewhere",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796607230624,
+      "tag": "0012_tags_and_goals",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796616705454,
+      "tag": "0013_many_tags_linked_loans",
+      "breakpoints": true
     }
   ]
 }

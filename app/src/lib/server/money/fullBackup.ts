@@ -2,7 +2,8 @@
  * A full backup: the owner's whole budget as one JSON document, and restoring one. It covers exactly
  * what Start over deletes (erase.ts): the account and its balance, the schedule, every override and
  * paid mark and paid part, every logged expense, every check-in and what it confirmed, every loan and its balances,
- * and the budget settings (currency, time zone, setup step, reminder time).
+ * every tag, every goal and what went in or out of it, and the budget settings (currency, time
+ * zone, setup step, reminder time).
  *
  * Never in it: the password, devices (passkeys), recovery codes or sessions. Those are sign-in,
  * not the budget; a restore leaves sign-in exactly as it is. Also left out on purpose: the Google
@@ -28,6 +29,10 @@
  * Version 4 was never released, so the array is optional in it: a version 4 file made before it
  * existed still restores, with none. Likewise `fromElsewhere` on each paid mark and part (ADR-0020,
  * amended 2026-12-07): missing, it is false, paid from the account, as every mark was before it.
+ * Version 5 adds tags (ADR-0031): the person's `tags`, and `tagIds` on each bill, loan payment and
+ * expense, and goals (ADR-0032): `goals` and `goalEntries`, and `savedMinor` on each check-in. A
+ * file of versions 1 to 4 restores with the starter tags, General on every bill, loan payment and
+ * expense (as migration 0013 gave them), no goals, and `savedMinor` null.
  * Version 2 (version 1 had no twice-a-month second day and no main-pay flag). A file with a higher
  * version is refused as "newer"; change the shape, bump the version. A version 1 file is still read:
  * its second day is null and its main pay is inferred, by the rule migration 0003 used.
@@ -43,6 +48,8 @@ import {
 	account,
 	checkIn,
 	expense,
+	goal,
+	goalEntry,
 	loan,
 	loanBalance,
 	occurrenceOverride,
@@ -51,10 +58,16 @@ import {
 	paidPart,
 	carryPayment,
 	paymentConfirmation,
-	scheduleItem
+	scheduleItem,
+	tag,
+	expenseTag,
+	itemTag
 } from '#lib/server/db/schema.ts';
 import { CHECKIN_STEPS } from './checkin.ts';
 import { eraseBudgetIn, type Tx } from './erase.ts';
+import { MAX_GOAL_MINOR, MAX_GOAL_NAME, MAX_GOALS } from './goals.ts';
+import { MAX_TAG, MAX_TAGS, STARTER_TAGS } from './tags.ts';
+import { MAX_TAGS_ON_ONE } from '#lib/checks.ts';
 import { isSetupStep, rowToRule } from './store.ts';
 import {
 	isKind,
@@ -67,7 +80,7 @@ import {
 } from './validate.ts';
 
 export const BACKUP_FORMAT = 'payday-backup';
-export const BACKUP_VERSION = 4;
+export const BACKUP_VERSION = 5;
 /** The largest file a restore will read. A household's backup is well under 1 MB. */
 export const MAX_BACKUP_BYTES = 4 * 1024 * 1024;
 /** A backup older than this (or none) is worth a nudge. */
@@ -95,6 +108,12 @@ export type BackupDocument = {
 		balanceSavedAt: string | null;
 		createdAt: string;
 	}[];
+	/** The person's tags (version 5); the starter tags in a parsed older file. */
+	tags: {
+		id: number;
+		name: string;
+		createdAt: string;
+	}[];
 	scheduleItems: {
 		id: number;
 		accountId: number;
@@ -110,6 +129,11 @@ export type BackupDocument = {
 		groupName: string | null;
 		optional: boolean;
 		isMainPay: boolean;
+		/**
+		 * Its tags, as ids in `tags`, oldest first (version 5); none on pay. General on every bill and
+		 * loan payment in a parsed older file.
+		 */
+		tagIds: number[];
 		createdAt: string;
 		updatedAt: string;
 	}[];
@@ -143,6 +167,8 @@ export type BackupDocument = {
 		amountMinor: number;
 		note: string | null;
 		spentOn: string;
+		/** Its tags, as ids in `tags`, oldest first (version 5); General in a parsed older file. */
+		tagIds: number[];
 		loggedAt: string;
 		updatedAt: string;
 	}[];
@@ -158,6 +184,8 @@ export type BackupDocument = {
 		expectedMinor: number | null;
 		spentMinor: number | null;
 		loggedMinor: number | null;
+		/** Put into goals since the last balance (version 5); null otherwise and in a parsed older file. */
+		savedMinor: number | null;
 		balanceReadAt: string | null;
 		asOf: string;
 	}[];
@@ -204,6 +232,25 @@ export type BackupDocument = {
 		source: string;
 		/** When the loans step read this figure; null before version 2 or when the check-in's read time stands. */
 		readAt: string | null;
+	}[];
+	/** Savings goals (version 5); empty in a parsed older file. */
+	goals: {
+		id: number;
+		name: string;
+		targetMinor: number;
+		targetOn: string | null;
+		reachedAt: string | null;
+		createdAt: string;
+		updatedAt: string;
+	}[];
+	/** What went into or out of each goal (version 5); empty in a parsed older file. */
+	goalEntries: {
+		id: number;
+		goalId: number;
+		kind: string;
+		amountMinor: number;
+		onDay: string;
+		loggedAt: string;
 	}[];
 };
 
@@ -265,6 +312,42 @@ async function readBackup(db: Db, ownerId: number, now: Date): Promise<BackupDoc
 	const loanBalanceRows = byId(
 		await db.select().from(loanBalance).where(inArray(loanBalance.loanId, loanIds))
 	);
+	const tagRows = byId(await db.select().from(tag).where(eq(tag.ownerId, ownerId)));
+	// Tag links in tag order, which `byId` gives: a restore keeps that order, so the file reads back
+	// the same.
+	const tagsBy = (links: { on: number; tagId: number }[]) => {
+		const by = new Map<number, number[]>();
+		for (const l of links.sort((a, b) => a.tagId - b.tagId)) {
+			by.set(l.on, [...(by.get(l.on) ?? []), l.tagId]);
+		}
+		return by;
+	};
+	const itemTags = tagsBy(
+		await db
+			.select({ on: itemTag.itemId, tagId: itemTag.tagId })
+			.from(itemTag)
+			.where(
+				inArray(
+					itemTag.itemId,
+					items.map((i) => i.id)
+				)
+			)
+	);
+	const expenseTags = tagsBy(
+		await db
+			.select({ on: expenseTag.expenseId, tagId: expenseTag.tagId })
+			.from(expenseTag)
+			.where(
+				inArray(
+					expenseTag.expenseId,
+					expenseRows.map((e) => e.id)
+				)
+			)
+	);
+	const goalRows = byId(await db.select().from(goal).where(eq(goal.ownerId, ownerId)));
+	const goalEntryRows = byId(
+		await db.select().from(goalEntry).where(eq(goalEntry.ownerId, ownerId))
+	);
 
 	// A key at a time, in the document's order: the order here IS the file's order.
 	return {
@@ -286,6 +369,7 @@ async function readBackup(db: Db, ownerId: number, now: Date): Promise<BackupDoc
 			balanceSavedAt: a.balanceSavedAt,
 			createdAt: a.createdAt
 		})),
+		tags: tagRows.map((t) => ({ id: t.id, name: t.name, createdAt: t.createdAt })),
 		scheduleItems: items.map((i) => ({
 			id: i.id,
 			accountId: i.accountId,
@@ -301,6 +385,7 @@ async function readBackup(db: Db, ownerId: number, now: Date): Promise<BackupDoc
 			groupName: i.groupName,
 			optional: i.optional,
 			isMainPay: i.isMainPay,
+			tagIds: itemTags.get(i.id) ?? [],
 			createdAt: i.createdAt,
 			updatedAt: i.updatedAt
 		})),
@@ -333,6 +418,7 @@ async function readBackup(db: Db, ownerId: number, now: Date): Promise<BackupDoc
 			amountMinor: e.amountMinor,
 			note: e.note,
 			spentOn: e.spentOn,
+			tagIds: expenseTags.get(e.id) ?? [],
 			loggedAt: e.loggedAt,
 			updatedAt: e.updatedAt
 		})),
@@ -348,6 +434,7 @@ async function readBackup(db: Db, ownerId: number, now: Date): Promise<BackupDoc
 			expectedMinor: c.expectedMinor,
 			spentMinor: c.spentMinor,
 			loggedMinor: c.loggedMinor,
+			savedMinor: c.savedMinor,
 			balanceReadAt: c.balanceReadAt,
 			asOf: c.asOf
 		})),
@@ -391,6 +478,23 @@ async function readBackup(db: Db, ownerId: number, now: Date): Promise<BackupDoc
 			balanceMinor: b.balanceMinor,
 			source: b.source,
 			readAt: b.readAt
+		})),
+		goals: goalRows.map((g) => ({
+			id: g.id,
+			name: g.name,
+			targetMinor: g.targetMinor,
+			targetOn: g.targetOn,
+			reachedAt: g.reachedAt,
+			createdAt: g.createdAt,
+			updatedAt: g.updatedAt
+		})),
+		goalEntries: goalEntryRows.map((e) => ({
+			id: e.id,
+			goalId: e.goalId,
+			kind: e.kind,
+			amountMinor: e.amountMinor,
+			onDay: e.onDay,
+			loggedAt: e.loggedAt
 		}))
 	};
 }
@@ -539,6 +643,21 @@ class Fields {
 	refOrNull(key: string, ids: ReadonlySet<number>, to: string): number | null {
 		return this.r[key] === null ? null : this.ref(key, ids, to);
 	}
+	/** References to rows in the file, each once, at most `max`. */
+	refs(key: string, ids: ReadonlySet<number>, to: string, max: number): number[] {
+		const v = this.r[key];
+		if (!Array.isArray(v)) this.fail(key, 'is not a list');
+		if (v.length > max) this.fail(key, `holds more than ${max}`);
+		const out: number[] = [];
+		for (const x of v) {
+			if (typeof x !== 'number' || !Number.isSafeInteger(x))
+				this.fail(key, 'holds something not a whole number');
+			if (!ids.has(x)) this.fail(key, `points to ${to} ${x}, which is not in the file`);
+			if (out.includes(x)) this.fail(key, `holds ${to} ${x} twice`);
+			out.push(x);
+		}
+		return out;
+	}
 }
 
 /** A table: an array of objects whose ids are whole numbers and appear once. */
@@ -620,6 +739,29 @@ export function parseBackup(text: string): ParsedBackup {
 	// The app has one account per owner everywhere it reads one.
 	if (accounts.rows.length > 1) throw damaged('accounts: more than one account');
 
+	// Version 5 and up. An older file is restored with the starter tags, as a new account has them,
+	// and General (the first, id 1 here) on every bill, loan payment and expense, as migration 0013
+	// gave everything that existed.
+	const tagsRead =
+		version >= 5
+			? doc
+			: {
+					tags: STARTER_TAGS.map((name, i) => ({ id: i + 1, name, createdAt: exportedAt }))
+				};
+	const tagNames = new Set<string>();
+	const tags = table(tagsRead, 'tags', (f) => {
+		const row = { id: 0, name: f.short('name', MAX_TAG), createdAt: f.stamp('createdAt') };
+		if (row.name.trim() === '' || row.name !== row.name.trim()) {
+			throw damaged('tags: a tag has no name, or spaces around it');
+		}
+		if (tagNames.has(row.name.toLowerCase())) throw damaged('tags: two tags have the same name');
+		tagNames.add(row.name.toLowerCase());
+		return row;
+	});
+	if (tags.rows.length > MAX_TAGS) throw damaged(`tags: more than ${MAX_TAGS} tags`);
+	// General is the first starter tag, so it is id 1 in the starter list an older file is given.
+	const STARTER_GENERAL = 1;
+
 	const items = table(doc, 'scheduleItems', (f) => {
 		// Version 1 had neither field: no second day, and the main pay is inferred below.
 		const row = {
@@ -637,9 +779,17 @@ export function parseBackup(text: string): ParsedBackup {
 			groupName: f.shortOrNull('groupName', MAX_GROUP),
 			optional: f.bool('optional'),
 			isMainPay: version >= 2 ? f.bool('isMainPay') : false,
+			tagIds:
+				version >= 5
+					? f.refs('tagIds', tags.ids, 'tag', MAX_TAGS_ON_ONE)
+					: f.oneOf('kind', isKind) === 'income'
+						? []
+						: [STARTER_GENERAL],
 			createdAt: f.stamp('createdAt'),
 			updatedAt: f.stamp('updatedAt')
 		};
+		// Pay is not spending, so it says what it is for no more than it is paid early (ADR-0031).
+		if (row.tagIds.length > 0 && row.kind === 'income') throw damaged('a tag on pay');
 		if (row.isMainPay && row.kind !== 'income') throw damaged('only pay can be the main pay');
 		if (row.isMainPay && !['every14', 'monthly', 'twiceMonthly'].includes(row.ruleKind)) {
 			throw damaged(
@@ -739,6 +889,7 @@ export function parseBackup(text: string): ParsedBackup {
 		amountMinor: f.positive('amountMinor'),
 		note: f.shortOrNull('note', MAX_NOTE),
 		spentOn: f.date('spentOn'),
+		tagIds: version >= 5 ? f.refs('tagIds', tags.ids, 'tag', MAX_TAGS_ON_ONE) : [STARTER_GENERAL],
 		loggedAt: f.stamp('loggedAt'),
 		updatedAt: f.stamp('updatedAt')
 	}));
@@ -754,6 +905,7 @@ export function parseBackup(text: string): ParsedBackup {
 		expectedMinor: f.intOrNull('expectedMinor'),
 		spentMinor: f.intOrNull('spentMinor'),
 		loggedMinor: f.intOrNull('loggedMinor'),
+		savedMinor: version >= 5 ? f.atLeastOrNull('savedMinor', 1) : null,
 		balanceReadAt: f.stampOrNull('balanceReadAt'),
 		asOf: f.date('asOf')
 	}));
@@ -828,6 +980,53 @@ export function parseBackup(text: string): ParsedBackup {
 		return row;
 	});
 
+	// Version 5 and up; an older file has none.
+	const goalsRead = version >= 5 ? doc : { goals: [], goalEntries: [] };
+	const goals = table(goalsRead, 'goals', (f) => {
+		const row = {
+			id: 0,
+			name: f.short('name', MAX_GOAL_NAME),
+			targetMinor: f.atLeast('targetMinor', 1),
+			targetOn: f.dateOrNull('targetOn'),
+			reachedAt: f.stampOrNull('reachedAt'),
+			createdAt: f.stamp('createdAt'),
+			updatedAt: f.stamp('updatedAt')
+		};
+		if (row.name.trim() === '') throw damaged('goals: a goal has no name');
+		if (row.targetMinor > MAX_GOAL_MINOR) throw damaged('goals: a target is too big');
+		return row;
+	});
+	if (goals.rows.length > MAX_GOALS) throw damaged(`goals: more than ${MAX_GOALS} goals`);
+	const savedIn = new Map<number, number>();
+	const goalEntries = table(goalsRead, 'goalEntries', (f) => {
+		const row = {
+			id: 0,
+			goalId: f.ref('goalId', goals.ids, 'goal'),
+			kind: f.oneOf('kind', (v) => v === 'deposit' || v === 'withdrawal'),
+			amountMinor: f.atLeast('amountMinor', 1),
+			onDay: f.date('onDay'),
+			loggedAt: f.stamp('loggedAt')
+		};
+		if (row.amountMinor > MAX_GOAL_MINOR) throw damaged('goalEntries: an amount is too big');
+		const change = row.kind === 'deposit' ? row.amountMinor : -row.amountMinor;
+		savedIn.set(row.goalId, (savedIn.get(row.goalId) ?? 0) + change);
+		return row;
+	});
+	if ([...savedIn.values()].some((saved) => saved < 0)) {
+		throw damaged('goalEntries: more was taken out of a goal than was put in');
+	}
+
+	// From version 5, a bill an open loan is linked to is a loan payment, as linking one makes it
+	// (ADR-0036). An older file's linked bills become loan payments, as migration 0013 made them.
+	if (version < 5) {
+		const linked = new Set(
+			loans.rows.filter((l) => l.row.closedAt === null).map((l) => l.row.scheduleItemId)
+		);
+		for (const i of items.rows) {
+			if (i.row.kind === 'bill' && linked.has(i.id)) i.row.kind = 'loan-payment';
+		}
+	}
+
 	// Rebuilt with each row's own id put back (the readers above leave it 0 to keep them short).
 	const withIds = <T extends { id: number }>(t: { rows: { id: number; row: T }[] }): T[] =>
 		t.rows.map(({ id, row }) => ({ ...row, id }));
@@ -840,6 +1039,7 @@ export function parseBackup(text: string): ParsedBackup {
 		exportedAt,
 		settings,
 		accounts: withIds(accounts),
+		tags: withIds(tags),
 		scheduleItems: withIds(items),
 		overrides: withIds(overrides),
 		paidMarks: withIds(paidMarks),
@@ -849,7 +1049,9 @@ export function parseBackup(text: string): ParsedBackup {
 		paymentConfirmations: withIds(confirmations),
 		carryPayments: withIds(carryPayments),
 		loans: withIds(loans),
-		loanBalances: withIds(loanBalances)
+		loanBalances: withIds(loanBalances),
+		goals: withIds(goals),
+		goalEntries: withIds(goalEntries)
 	};
 }
 
@@ -895,6 +1097,8 @@ async function importBackup(tx: Tx, ownerId: number, b: ParsedBackup): Promise<R
 	const itemIds = new Map<number, number>();
 	const checkInIds = new Map<number, number>();
 	const loanIds = new Map<number, number>();
+	const tagIds = new Map<number, number>();
+	const goalIds = new Map<number, number>();
 	const to = (ids: Map<number, number>, old: number): number => {
 		const id = ids.get(old);
 		// Unreachable after parseBackup; kept so a bug fails loudly instead of linking the wrong row.
@@ -921,10 +1125,21 @@ async function importBackup(tx: Tx, ownerId: number, b: ParsedBackup): Promise<R
 			.returning({ id: account.id });
 		accountIds.set(id, row.id);
 	}
-	for (const { id, ...i } of b.scheduleItems) {
+	// In the file's order, so the new ids keep it: the tag list reads as it did.
+	for (const { id, ...t } of b.tags) {
+		const [row] = await tx
+			.insert(tag)
+			.values({ ...t, ownerId })
+			.returning({ id: tag.id });
+		tagIds.set(id, row.id);
+	}
+	for (const { id, tagIds: tags, ...i } of b.scheduleItems) {
 		const values = { ...i, accountId: to(accountIds, i.accountId) };
 		const [row] = await tx.insert(scheduleItem).values(values).returning({ id: scheduleItem.id });
 		itemIds.set(id, row.id);
+		if (tags.length > 0) {
+			await tx.insert(itemTag).values(tags.map((t) => ({ itemId: row.id, tagId: to(tagIds, t) })));
+		}
 	}
 	for (const o of b.overrides) {
 		await tx
@@ -937,8 +1152,16 @@ async function importBackup(tx: Tx, ownerId: number, b: ParsedBackup): Promise<R
 	for (const p of b.paidParts) {
 		await tx.insert(paidPart).values({ ...p, id: undefined, itemId: to(itemIds, p.itemId) });
 	}
-	for (const e of b.expenses) {
-		await tx.insert(expense).values({ ...e, id: undefined, ownerId });
+	for (const { tagIds: tags, ...e } of b.expenses) {
+		const [row] = await tx
+			.insert(expense)
+			.values({ ...e, id: undefined, ownerId })
+			.returning({ id: expense.id });
+		if (tags.length > 0) {
+			await tx
+				.insert(expenseTag)
+				.values(tags.map((t) => ({ expenseId: row.id, tagId: to(tagIds, t) })));
+		}
 	}
 	for (const { id, ...c } of b.checkIns) {
 		const [row] = await tx
@@ -976,6 +1199,18 @@ async function importBackup(tx: Tx, ownerId: number, b: ParsedBackup): Promise<R
 			loanId: to(loanIds, lb.loanId),
 			checkInId: toOrNull(checkInIds, lb.checkInId)
 		});
+	}
+	for (const { id, ...g } of b.goals) {
+		const [row] = await tx
+			.insert(goal)
+			.values({ ...g, ownerId })
+			.returning({ id: goal.id });
+		goalIds.set(id, row.id);
+	}
+	for (const e of b.goalEntries) {
+		await tx
+			.insert(goalEntry)
+			.values({ ...e, id: undefined, ownerId, goalId: to(goalIds, e.goalId) });
 	}
 	return {
 		items: b.scheduleItems.length,

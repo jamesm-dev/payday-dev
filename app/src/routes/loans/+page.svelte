@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '#lib/styles/controls.css';
+	import '#lib/styles/figure.css';
 	import { resolve } from '$app/paths';
 	import PageHeader from '#lib/ui/PageHeader.svelte';
 	import type { PageProps } from './$types';
@@ -23,7 +24,14 @@
 	{#if !page.empty}
 		<section class="summary" aria-label="Summary">
 			<p class="eyebrow">In total you owe</p>
-			<p class="figure" data-testid="total-owed">{page.total}</p>
+			<!-- As big as fits on one line: a large total gets smaller on a phone (figure.css). -->
+			<p
+				class="figure fit-figure"
+				data-chars={Math.min(page.total.length, 20)}
+				data-testid="total-owed"
+			>
+				{page.total}
+			</p>
 			<dl class="facts">
 				<div>
 					<dt>Interest this month</dt>
@@ -148,12 +156,12 @@
 
 <style>
 	.summary {
+		container-type: inline-size;
 		margin-bottom: var(--space-6);
 	}
 
 	.figure {
 		margin: var(--space-1) 0 var(--space-3);
-		font-size: var(--text-display);
 		font-weight: 700;
 		line-height: var(--leading-tight);
 		font-variant-numeric: tabular-nums;

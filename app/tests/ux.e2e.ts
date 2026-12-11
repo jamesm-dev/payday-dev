@@ -1,5 +1,6 @@
 import { expect, test, type Page } from './support/test.ts';
 import { SIGNED_OUT } from './support/auth.ts';
+import { openBalanceBox } from './support/boxes.ts';
 
 /*
  * Read-only checks of the shared interface rules: tap targets, page transitions, the skip link,
@@ -37,7 +38,8 @@ test.describe('shared interface rules', () => {
 		expect(seen).toBeGreaterThan(5);
 		await page.goto('/');
 		await page.waitForLoadState('networkidle');
-		await expect(page.getByLabel('Balance in your account')).toHaveValue('');
+		const balance = await openBalanceBox(page);
+		await expect(balance.getByLabel('Balance in your account')).toHaveValue('');
 	});
 
 	test('every visible button is at least 44px tall, and the default is 48px', async ({ page }) => {

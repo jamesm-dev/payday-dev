@@ -24,6 +24,14 @@
 			</a>
 		</li>
 		<li>
+			<a class="row" href={resolve('/settings/tags')}>
+				<span class="main">
+					Tags
+					<span class="sub">What your bills and expenses are for, like Food or Health.</span>
+				</span>
+			</a>
+		</li>
+		<li>
 			<a class="row" href={resolve('/settings/reminders')}>
 				<span class="main">
 					Reminders

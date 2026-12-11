@@ -1,5 +1,4 @@
 <script lang="ts">
-	import LazyDateField from '#lib/ui/LazyDateField.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import '#lib/styles/controls.css';
 	// The Paid early box loads only when needed; its look comes with the page, for the box the
@@ -10,15 +9,13 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import HomeNumber from '#lib/home/HomeNumber.svelte';
-	import QuickAdd from '#lib/home/QuickAdd.svelte';
+	import { expenseTap, type ExpenseBoxComponent } from '#lib/expenses/expenseTap.ts';
 	import { adopt, readQueue, unqueue, type Queued } from '#lib/offline/store.ts';
 	import type { PageProps } from './$types';
-	type PayBoxType = typeof import('#lib/ui/PayEarlyBox.svelte').default;
 
 	let { data, form }: PageProps = $props();
 	// A visitor who is not signed in gets the public home page (data.landing), which has no home data.
 	const home = $derived(data.landing ? null : data.home);
-	const problems = $derived(form?.balance?.problems ?? {});
 	const expenseProblems = $derived(form?.expense?.problems ?? {});
 	const expenseValues = $derived(form?.expense?.values);
 
@@ -68,6 +65,10 @@
 	beforeNavigate(({ type }) => {
 		if (type === 'goto' || type === 'form') askedAt = Date.now();
 	});
+
+	/** "Change this expense", over the page: loaded on the first tap on an expense. */
+	let ExpenseBox = $state<ExpenseBoxComponent>();
+	const openExpense = expenseTap((box) => (ExpenseBox = box));
 
 	/** Whose the copy is: the layout's tag for this person, never their account number. */
 	const owner = $derived(data.landing ? null : data.ownerTag);
@@ -137,6 +138,8 @@
 		if (busy) return;
 		busy = true;
 		kept = false;
+		/** Saved: the page loads again, and Add stays off until it has, so nothing is sent twice. */
+		let leaving = false;
 		try {
 			let addFromForm;
 			try {
@@ -148,57 +151,88 @@
 			}
 			const added = await addFromForm(element, owner, data.facts);
 			refreshQueue();
-			if (added === 'kept') kept = true;
-			else if (added === 'kept-signed-out') location.assign(resolve('/signin'));
-			else if (added === 'saved') void sendWaiting();
+			if (added === 'kept') {
+				kept = true;
+				// Saved loads the home screen again, which closes the box; kept stays here.
+				adding.close();
+			} else if (added === 'kept-signed-out') location.assign(resolve('/signin'));
+			else if (added === 'saved') leaving = true;
 		} finally {
-			busy = false;
+			if (!leaving) busy = false;
 		}
 	}
 
 	/*
-	 * The "Paid early" box. It is open when the page was asked for it (`?pay=`: Paid early without a
-	 * script, or a reload), when a payment in it was refused, or when Paid early opened it with a
-	 * script, which adds a history entry so the back button closes it.
+	 * The boxes over the home screen, "Paid early", "Add an expense" and "Update my balance", all one
+	 * way. Each is open when the page was asked for it (`?pay=<payment>`, `?add`, `?balance`: its
+	 * button without a script, or a reload), when a save in it was refused, or when its button opened
+	 * it with a script, adding a history entry so the back button closes it. Its `key` is what it is
+	 * open for: the payment for "Paid early", empty for the others, and undefined while it is shut.
+	 * Each one's code loads the first time it is needed, so none is in the first JavaScript.
 	 */
-	let payDismissed = $state(false);
-	const paying = $derived.by(() => {
-		if (typeof page.state.paying === 'string') return page.state.paying;
-		if (payDismissed) return undefined;
-		const typed = form?.paid?.typed;
-		return (
-			page.url.searchParams.get('pay') ??
-			(typed ? `${typed.itemId}~${typed.originalDate}` : undefined)
-		);
-	});
-	/** The box's code, fetched on the way to the first Paid early (not in the first JavaScript). */
-	let fetchedBox = $state<PayBoxType | null>(null);
-	const PayBox = $derived(data.PayBox ?? fetchedBox);
-	let fetching: Promise<PayBoxType> | null = null;
-	function fetchBox() {
-		fetching ??= import('#lib/ui/PayEarlyBox.svelte').then((m) => (fetchedBox = m.default));
-		return fetching;
+	function lazyBox<T>(
+		name: 'pay' | 'add' | 'balance',
+		load: () => Promise<{ default: T }>,
+		loaded: () => T | null | undefined,
+		refused: () => string | undefined
+	) {
+		let dismissed = $state(false);
+		let fetched = $state<T | null>(null);
+		let fetching: Promise<unknown> | null = null;
+		const href = (key: string) => `${resolve('/')}?${name}=${encodeURIComponent(key)}`;
+		const fetch = () => (fetching ??= load().then((m) => (fetched = m.default)));
+		return {
+			get Box() {
+				return loaded() ?? fetched;
+			},
+			get key(): string | undefined {
+				if (page.state.box === name) return page.state.key ?? '';
+				return dismissed ? undefined : (page.url.searchParams.get(name) ?? refused());
+			},
+			near: () => void fetch().catch(() => {}),
+			async show(event: SubmitEvent, key = '') {
+				event.preventDefault();
+				try {
+					await fetch();
+				} catch {
+					// The code would not load (an update replaced it): the page again with the box open.
+					location.assign(href(key));
+					return;
+				}
+				// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve()d, then adds the box's name
+				pushState(href(key), { box: name, key });
+			},
+			close() {
+				if (page.state.box === name) {
+					history.back();
+				} else {
+					dismissed = true;
+					replaceState(resolve('/'), {});
+				}
+			}
+		};
 	}
-	async function openPay(event: SubmitEvent, key: string) {
-		event.preventDefault();
-		try {
-			if (!PayBox) await fetchBox();
-		} catch {
-			// The code would not load (an update replaced it, or no signal): the plain link instead.
-			location.assign(`${resolve('/')}?pay=${encodeURIComponent(key)}`);
-			return;
+	const paying = lazyBox(
+		'pay',
+		() => import('#lib/ui/PayEarlyBox.svelte'),
+		() => (data.landing ? null : data.PayBox),
+		() => {
+			const typed = form?.paid?.typed;
+			return typed ? `${typed.itemId}~${typed.originalDate}` : undefined;
 		}
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve()d, then adds ?pay=
-		pushState(`${resolve('/')}?pay=${encodeURIComponent(key)}`, { paying: key });
-	}
-	function closePay() {
-		if (page.state.paying) {
-			history.back();
-		} else {
-			payDismissed = true;
-			replaceState(resolve('/'), {});
-		}
-	}
+	);
+	const adding = lazyBox(
+		'add',
+		() => import('#lib/home/AddExpenseBox.svelte'),
+		() => (data.landing ? null : data.AddBox),
+		() => (form?.expense ? '' : undefined)
+	);
+	const balancing = lazyBox(
+		'balance',
+		() => import('#lib/home/BalanceBox.svelte'),
+		() => (data.landing ? null : data.BalanceBox),
+		() => (form?.balance ? '' : undefined)
+	);
 
 	function removeKept(id: string) {
 		unqueue(id);
@@ -210,43 +244,34 @@
 	{#if !data.landing}<title>Payday</title>{/if}
 </svelte:head>
 
-{#snippet updateBalance(today: string, open: boolean)}
-	<!-- The closed panel carries no `open` binding: a bound value would be written back on hydration
-	     and shut a panel the owner tapped open before the script arrived on a slow connection. -->
-	{#if open || form?.balance}
-		<details class="fold" id="update-balance" open>{@render balanceFields(today)}</details>
-	{:else}
-		<details class="fold" id="update-balance">{@render balanceFields(today)}</details>
-	{/if}
-{/snippet}
-
-{#snippet balanceFields(today: string)}
-	<summary>Update my balance</summary>
-	<form method="POST" action="?/balance">
-		<p class="muted">Look at your bank app and type in what it says today.</p>
-		<div class="field-row">
-			<div class="field">
-				<label for="balance-amount">Balance in your account</label>
-				<input
-					id="balance-amount"
-					name="amount"
-					inputmode="decimal"
-					autocomplete="off"
-					defaultValue={form?.balance?.values.amount || ''}
-					aria-invalid={problems.amount ? 'true' : undefined}
-				/>
-				{#if problems.amount}<p class="problem">{problems.amount}</p>{/if}
-			</div>
-			<LazyDateField
-				id="balance-asOf"
-				name="asOf"
-				label="True on"
-				value={form?.balance?.values.asOf || today}
-				max={today}
-				problem={problems.asOf}
-			/>
-			<button class="btn" type="submit">Save balance</button>
-		</div>
+<!-- A button, as it opens a box; without a script, the page again with the box open. -->
+{#snippet balanceTrigger(kind: 'pencil' | 'button' | 'add')}
+	<form method="GET" action={resolve('/')} onsubmit={balancing.show}>
+		<input type="hidden" name="balance" value="" />
+		{#if kind === 'pencil'}
+			<button
+				class="icon-btn"
+				type="submit"
+				aria-label="Update my balance"
+				aria-haspopup="dialog"
+				aria-controls="update-balance"
+				onpointerenter={balancing.near}
+			>
+				<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+					<path d="M4 20h4L19 9l-4-4L4 16z" />
+					<path d="M13.5 6.5l4 4" />
+				</svg>
+			</button>
+		{:else}
+			<button
+				class="btn small"
+				type="submit"
+				aria-haspopup="dialog"
+				aria-controls="update-balance"
+				onpointerenter={balancing.near}
+				>{kind === 'add' ? 'Add your balance' : 'Update my balance'}</button
+			>
+		{/if}
 	</form>
 {/snippet}
 
@@ -294,17 +319,42 @@
 				marking
 				markProblem={form?.paid?.problem}
 				markTyped={form?.paid?.typed}
-				onpay={openPay}
-				onpaynear={() => void fetchBox().catch(() => {})}
+				onpay={paying.show}
+				onpaynear={paying.near}
+				onexpense={openExpense}
 			>
 				{#snippet quickAdd()}
-					<QuickAdd
-						today={home.today}
-						values={expenseValues}
-						problems={expenseProblems}
-						onsubmit={addExpense}
-						{busy}
-					/>
+					<!-- A button, as it opens a box; without a script, the page again with the box open. -->
+					<form
+						class="actions add-expense"
+						method="GET"
+						action={resolve('/')}
+						onsubmit={adding.show}
+					>
+						<input type="hidden" name="add" value="" />
+						<button
+							class="btn"
+							type="submit"
+							aria-haspopup="dialog"
+							aria-controls="add-expense-box"
+							onpointerenter={adding.near}>Add an expense</button
+						>
+					</form>
+					{#if adding.Box}
+						{@const AddBox = adding.Box}
+						<AddBox
+							open={adding.key !== undefined}
+							closeHref={resolve('/')}
+							onclose={adding.close}
+							today={home.today}
+							values={expenseValues}
+							problems={expenseProblems}
+							onsubmit={addExpense}
+							{busy}
+							tags={home.tagNames}
+							startTags={home.startTags}
+						/>
+					{/if}
 					{#if kept}
 						<Notice tone="done" role="status" testid="kept-on-phone">
 							<p>
@@ -313,24 +363,26 @@
 						</Notice>
 					{/if}
 				{/snippet}
-				{#snippet balanceForm()}{@render updateBalance(home.today, home.stale)}{/snippet}
+				{#snippet numberTool()}{@render balanceTrigger('pencil')}{/snippet}
+				{#snippet balanceButton()}{@render balanceTrigger('button')}{/snippet}
 			</HomeNumber>
-			{#if PayBox}
+			{#if paying.Box}
+				{@const PayBox = paying.Box}
 				<PayBox
 					items={(shown?.view ?? home).reserved}
-					{paying}
+					paying={paying.key}
 					closeHref={resolve('/')}
 					markProblem={form?.paid?.problem}
 					markTyped={form?.paid?.typed}
-					onclose={closePay}
+					onclose={paying.close}
 				/>
 			{/if}
 		{:else if home.state === 'no-balance'}
 			<p class="eyebrow">Safe to spend</p>
 			<Notice tone="caution" title="Your balance is missing">
 				<p>Add what is in your account to see your number.</p>
+				{#snippet detail()}{@render balanceTrigger('add')}{/snippet}
 			</Notice>
-			{@render updateBalance(home.today, true)}
 		{:else}
 			<p class="eyebrow">Safe to spend</p>
 			<Notice tone="caution" title="Your pay is missing">
@@ -344,11 +396,31 @@
 			</Notice>
 		{/if}
 
+		{#if balancing.Box}
+			{@const BalanceBox = balancing.Box}
+			<BalanceBox
+				open={balancing.key !== undefined}
+				closeHref={resolve('/')}
+				onclose={balancing.close}
+				today={home.today}
+				values={form?.balance?.values}
+				problems={form?.balance?.problems}
+			/>
+		{/if}
+
+		{#if ExpenseBox}
+			<ExpenseBox expense={page.state.expense} onclose={() => history.back()} />
+		{/if}
+
 		<p class="footer-links"><a href={resolve('/settings')}>Settings</a></p>
 	</main>
 {/if}
 
 <style>
+	.add-expense {
+		margin: var(--space-5) 0;
+	}
+
 	.footer-links {
 		display: flex;
 		flex-wrap: wrap;

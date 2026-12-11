@@ -10,6 +10,7 @@ import {
 	ownerToday,
 	setItemLabels
 } from '#lib/server/money/store.ts';
+import { GENERAL, TagRefused, listTags } from '#lib/server/money/tags.ts';
 import { checkLabels, checkNewItem, isKind } from '#lib/server/money/validate.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -28,7 +29,16 @@ function kindOf(params: { kind: string }) {
 
 export const load: PageServerLoad = async ({ params, locals }) => {
 	const ownerId = requireOwner(locals);
-	return { kind: kindOf(params), groups: listGroups(await listItems(await getDb(), ownerId)) };
+	const kind = kindOf(params);
+	const db = await getDb();
+	return {
+		kind,
+		groups: listGroups(await listItems(db, ownerId)),
+		// Bills and loan payments say what they are for, General to start; pay is not spending
+		// (ADR-0031).
+		tags: kind === 'income' ? null : (await listTags(db, ownerId)).map((t) => t.name),
+		startTags: kind === 'income' ? '' : GENERAL
+	};
 };
 
 export const actions: Actions = {
@@ -42,10 +52,10 @@ export const actions: Actions = {
 		const checked = checkNewItem(kind, form, today);
 		const labels =
 			kind === 'income'
-				? ({ ok: true, value: { group: null, optional: false } } as const)
+				? ({ ok: true, value: { group: null, optional: false, tags: [] } } as const)
 				: checkLabels(form);
-		if (!checked.ok || !labels.ok) {
-			return fail(400, {
+		const refuse = (problems: Record<string, string>) =>
+			fail(400, {
 				values: {
 					name: String(form.name ?? ''),
 					amount: String(form.amount ?? ''),
@@ -54,17 +64,32 @@ export const actions: Actions = {
 					day: String(form.day ?? ''),
 					day2: String(form.day2 ?? '')
 				},
-				labels: { group: String(form.group ?? ''), optional: form.optional === 'yes' },
-				problems: {
-					...(checked.ok ? {} : checked.problems),
-					...(labels.ok ? {} : labels.problems)
-				}
+				labels: {
+					group: String(form.group ?? ''),
+					optional: form.optional === 'yes',
+					tags: String(form.tags ?? '')
+				},
+				problems
+			});
+		if (!checked.ok || !labels.ok) {
+			return refuse({
+				...(checked.ok ? {} : checked.problems),
+				...(labels.ok ? {} : labels.problems)
 			});
 		}
-		await db.transaction(async (tx) => {
-			const item = await addItem(tx, ownerId, checked.value);
-			await setItemLabels(tx, ownerId, Number(item.id), labels.value);
-		});
+		try {
+			await db.transaction(async (tx) => {
+				const item = await addItem(tx, ownerId, checked.value);
+				await setItemLabels(tx, ownerId, Number(item.id), {
+					...labels.value,
+					tags: kind === 'income' ? undefined : labels.value.tags
+				});
+			});
+		} catch (e) {
+			// New tags past the most a person keeps: nothing is added, and the form keeps what was typed.
+			if (!(e instanceof TagRefused)) throw e;
+			return refuse({ tags: e.message });
+		}
 		setFlash(cookies, 'item-added');
 		redirect(303, '/schedule');
 	}

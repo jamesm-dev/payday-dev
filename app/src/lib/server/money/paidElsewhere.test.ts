@@ -63,22 +63,22 @@ const pay = (
 		{ window }
 	);
 
-describe('TSK-41fb6d the box asks "Paid from", the account ticked', () => {
-	it('offers both, the account checked, each with what it does to the number', async () => {
+describe('TSK-41fb6d the box asks "Paid from somewhere else", unticked', () => {
+	it('offers one box to tick, unticked, with what each answer does to the number', async () => {
 		const view = await home(await household());
 		const html = render(PayBox, {
 			props: { items: view.reserved, paying: `${CARD}~2026-10-28`, closeHref: '/', onclose() {} }
 		}).body;
-		expect(html).toContain('<legend>Paid from</legend>');
-		expect(html).toMatch(/name="from" value="account" checked/);
-		expect(html).toMatch(/name="from" value="elsewhere"(?! checked)/);
-		expect(html).toContain('Somewhere else: cash, another account or a wallet');
+		expect(html).toMatch(/type="checkbox" name="from" value="elsewhere"(?! checked)/);
+		expect(html).not.toContain('value="account"');
+		expect(html).toContain('Paid from somewhere else');
+		expect(html).toContain('Like cash, another bank account or a wallet.');
 		// Held now: from the account the number stays, from somewhere else it goes up.
 		expect(html).toContain('Your number stays the same: the money was kept aside for it.');
 		expect(html).toContain('Your number goes up by what you paid');
 	});
 
-	it('a refused try from somewhere else comes back with somewhere else ticked', async () => {
+	it('a refused try from somewhere else comes back with the box ticked', async () => {
 		const db = await household();
 		const refused = await pay(db, { amount: '70', from: 'elsewhere' });
 		expect(refused.ok).toBe(false);
@@ -100,8 +100,7 @@ describe('TSK-41fb6d the box asks "Paid from", the account ticked', () => {
 				onclose() {}
 			}
 		}).body;
-		expect(html).toMatch(/name="from" value="elsewhere" checked/);
-		expect(html).toMatch(/name="from" value="account"(?! checked)/);
+		expect(html).toMatch(/type="checkbox" name="from" value="elsewhere" checked/);
 	});
 });
 

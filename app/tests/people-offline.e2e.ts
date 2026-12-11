@@ -1,4 +1,5 @@
 import type { BrowserContext, Locator, Page } from './support/test.ts';
+import { openExpenseBox } from './support/boxes.ts';
 import { parseMinor } from '../src/lib/domain/money.ts';
 import { moneyText } from '../src/lib/format.ts';
 import { openPasswordStep, SIGNED_OUT } from './support/auth.ts';
@@ -99,14 +100,15 @@ async function backOnline(context: BrowserContext, page: Page, ready: Locator) {
 	}).toPass({ timeout: 20_000 });
 }
 
-/** Only the real home screen has the balance form. */
-const homeReady = (page: Page) => page.getByText('Update my balance');
+/** Only the real home screen has the pencil that opens "Update my balance". */
+const homeReady = (page: Page) => page.getByRole('button', { name: 'Update my balance' }).first();
 
 const amountOf = async (page: Page) =>
 	parseMinor((await page.getByTestId('safe-to-spend').innerText()).replace(/[^\d.,-]/g, ''));
 
 async function logExpense(page: Page, amount: string, note: string) {
-	await page.getByLabel('Add an expense').fill(amount);
+	await openExpenseBox(page);
+	await page.getByLabel('Amount', { exact: true }).fill(amount);
 	await page.getByLabel('What was it for?').fill(note);
 	await page.getByRole('button', { name: 'Add', exact: true }).click();
 }

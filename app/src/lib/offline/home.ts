@@ -14,7 +14,7 @@ import { enqueue, newId, type Queued } from './store.ts';
 export { withQueued } from './adjust.ts';
 export { sendQueue } from './send.ts';
 
-type Fields = { amount: string; note: string; date: string };
+type Fields = { amount: string; note: string; date: string; tags: string };
 
 /** What became of an expense sent from the quick-add form. */
 export type Added = 'saved' | 'refused' | 'kept' | 'kept-signed-out' | 'not-kept';
@@ -45,7 +45,8 @@ export async function addFromForm(
 	const fields: Fields = {
 		amount: String(entered.get('amount') ?? ''),
 		note: String(entered.get('note') ?? ''),
-		date: String(entered.get('date') ?? '')
+		date: String(entered.get('date') ?? ''),
+		tags: String(entered.get('tags') ?? '')
 	};
 	const id = newId();
 	const checked = checkExpense(fields, ownerTodayIn(facts, new Date()));
@@ -58,6 +59,7 @@ export async function addFromForm(
 					amountText: fields.amount,
 					note: checked.value.note ?? '',
 					date: checked.value.spentOn,
+					tags: fields.tags,
 					loggedAt: new Date().toISOString(),
 					state,
 					...(state === 'sent' ? { sentAt: Date.now() } : {})
@@ -68,8 +70,16 @@ export async function addFromForm(
 	if (sent.kind === 'saved') {
 		const item = queued('sent');
 		if (item) enqueue(item);
+		// The tag field keeps its tags through a reset: where the next expense's tags start (ADR-0031).
 		element.reset();
-		await applyAction(sent.result);
+		if (sent.result.type === 'redirect') {
+			// On to the home screen with a full load, in place of the open box's history entry, so Back
+			// does not open it again. Not goto(): a client-side navigation with the box open crashes
+			// Safari (WebKit), as it did for "Confirm it is you" (commit 3af1e8c).
+			location.replace(new URL(sent.result.location, location.href).href);
+		} else {
+			await applyAction(sent.result);
+		}
 		return 'saved';
 	}
 	if (sent.kind === 'refused') {
